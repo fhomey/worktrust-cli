@@ -256,7 +256,15 @@ async function assertionReply({ origin, deviceId, secret, now = Date.now, random
   return post(origin, "/api/remote/assertion", { ...body, signature: P.toBase64Url(P.ed25519Sign(P.assertionRequestBytes(body), secret.ed25519)) }).catch(() => null);
 }
 
-export const CONFIRM_POLL_MS = 5_000;
+/**
+ * THE CADENCE FITS THE DOOR (CLI 0.11.28; owner's report 2026-11-30): POST /api/remote/assertion takes six signed requests a
+ * minute per device (fixed minute windows, apps/worktrust/app/src/app/api/remote/assertion/route.ts `perDevice: 6`). Every five
+ * seconds asked twelve: from the seventh on each minute answered 429, this slept fifteen seconds, and a confirmation given then
+ * was heard up to half a minute late; the polls also spent the minute the service then needed for its own first assertion,
+ * so its first connect was refused too and backed off. Every twelve seconds asks at most five in any minute window: none
+ * refused, one left for the service, a confirmation heard within twelve seconds.
+ */
+export const CONFIRM_POLL_MS = 12_000;
 export const CONFIRM_WAIT_MS = 10 * 60_000;
 /**
  * WAITING FOR THE PHONE (CLI 0.11.23; ISSUER.md §11): a computer the issuer created pending gets no assertion until the person
@@ -276,7 +284,9 @@ export async function awaitConfirmation({ origin, deviceId, secret, say, now = D
     if (error === "revoked") return "refused";
     // Still pending, paced, or the issuer not answering: wait on. Anything else is the issuer's own word, returned.
     if (error !== null && error !== "pending_confirmation" && error !== "rate_limited" && error !== "unavailable") return error;
-    await sleep(error === "rate_limited" ? every * 3 : every);
+    // Refused for pace (another process of this device took the minute): one cadence, or less to the next minute window,
+    // never three (boundary review 2026-12-01, P3-4: with the twelve-second cadence one 429 used to cost thirty-six seconds).
+    await sleep(error === "rate_limited" ? Math.min(every, 60_000 - (now() % 60_000) + 250) : every);
   }
   return "waiting";
 }

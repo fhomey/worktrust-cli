@@ -7,7 +7,9 @@
  *             quoted strings, NIL and nested lists; a status response keeps its line and its [CODE]
  *   commands  CAPABILITY, LOGIN or AUTHENTICATE PLAIN (SASL-IR where offered), LIST (SPECIAL-USE flags read when the server
  *             sends them), SELECT / EXAMINE, UID SEARCH, UID FETCH, UID STORE, APPEND (a literal, synchronising unless
- *             LITERAL+), IDLE and DONE, NOOP, LOGOUT; EVERY command has a hard timeout, after which the socket is closed
+ *             LITERAL+), IDLE and DONE, NOOP, LOGOUT; UID MOVE (RFC 6851), UID COPY and UID EXPUNGE (RFC 4315, only with
+ *             UIDPLUS: there is NO plain EXPUNGE here, which would remove every \Deleted message of the folder), their
+ *             COPYUID read; EVERY command has a hard timeout, after which the socket is closed
  *   errors    ImapError { code }: auth_failed, app_password_needed (Gmail's "application-specific password required"),
  *             untrusted_certificate, unreachable, timeout, closed, rejected (NO / BAD), unsupported
  * Nothing here logs a word of mail or a password; a caller logs codes.
@@ -68,6 +70,31 @@ export function parseResponse(buf, at = 0) {
 /** A string as an IMAP quoted string; anything that is not printable ASCII is refused (a caller uses AUTHENTICATE). */
 export const quote = (s) => { if (!/^[\x20-\x7e]*$/.test(String(s))) throw new ImapError("unsupported", "non-ASCII"); return `"${String(s).replace(/(["\\])/g, "\\$1")}"`; };
 const str = (t) => (Buffer.isBuffer(t) ? t.toString("utf8") : t == null ? null : String(t));
+/** A UID set as IMAP writes it ("4,7:9"), refused unless it is only numbers, colons and commas. */
+const UID_SET = /^\d+(?::\d+)?(?:,\d+(?::\d+)?)*$/;
+export const uidSet = (uids) => { const set = [...uids].map((u) => Math.trunc(Number(u))).filter((u) => Number.isSafeInteger(u) && u > 0).join(","); if (!UID_SET.test(set)) throw new ImapError("rejected", "uid set"); return set; };
+/** "4,7:9" → [4, 7, 8, 9] (at most 1000), in the order written. */
+export function readUidSet(text) {
+  const out = [];
+  for (const part of String(text ?? "").split(",")) {
+    const [a, b] = part.split(":").map(Number);
+    if (!Number.isSafeInteger(a)) return [];
+    const end = Number.isSafeInteger(b) ? b : a;
+    for (let u = a; a <= end ? u <= end : u >= end; u += a <= end ? 1 : -1) { out.push(u); if (out.length > 1000) return []; }
+  }
+  return out;
+}
+/** The COPYUID of a COPY or MOVE (RFC 4315: "COPYUID <validity> <source set> <destination set>", in order) → { validity, map: source → destination } or null. */
+export function copyUidOf(statuses) {
+  for (const r of statuses) {
+    const m = r && !Array.isArray(r) && r.code ? /^COPYUID (\d+) (\S+) (\S+)$/i.exec(r.code) : null;
+    if (!m) continue;
+    const from = readUidSet(m[2]), to = readUidSet(m[3]);
+    if (from.length === 0 || from.length !== to.length) return null;
+    return { validity: Number(m[1]), map: new Map(from.map((u, i) => [u, to[i]])) };
+  }
+  return null;
+}
 const flagsOf = (list) => (Array.isArray(list) ? list.map(String) : []);
 
 /**
@@ -187,6 +214,21 @@ export async function openImap({ host, port = 993, security = "tls", connectHost
       }).filter((o) => Number.isSafeInteger(o.uid));
     },
     uidStore: (uid, op, flags) => run(`UID STORE ${Number(uid)} ${op}FLAGS.SILENT (${flags.join(" ")})`),
+    /** UID MOVE of exactly these UIDs (MOVE advertised). → the COPYUID the server sent, or null (no UIDPLUS: no way back known). */
+    async uidMove(uids, mailbox) {
+      if (!caps.has("MOVE")) throw new ImapError("unsupported", "no MOVE");
+      const { status, untagged } = await run(`UID MOVE ${uidSet(uids)} ${quote(mailbox)}`);
+      return copyUidOf([...untagged, status]);
+    },
+    /** UID COPY of exactly these UIDs. → the COPYUID, or null. */
+    async uidCopy(uids, mailbox) { const { status, untagged } = await run(`UID COPY ${uidSet(uids)} ${quote(mailbox)}`); return copyUidOf([...untagged, status]); },
+    /** \Deleted on exactly these UIDs, then UID EXPUNGE of exactly them (UIDPLUS only). A plain EXPUNGE is never sent. */
+    async uidExpunge(uids) {
+      if (!caps.has("UIDPLUS")) throw new ImapError("unsupported", "no UIDPLUS");
+      const set = uidSet(uids);
+      await run(`UID STORE ${set} +FLAGS.SILENT (\\Deleted)`);
+      await run(`UID EXPUNGE ${set}`);
+    },
     append: (mailbox, flags, raw) => run(`APPEND ${quote(mailbox)} (${flags.join(" ")})`, { literal: Buffer.isBuffer(raw) ? raw : Buffer.from(raw, "utf8") }),
     noop: () => run("NOOP"),
     /**

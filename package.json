@@ -1,6 +1,6 @@
 {
   "name": "worktrust",
-  "version": "0.11.27",
+  "version": "0.11.28",
   "description": "Couple this computer to WorkTrust: approve a code in your browser, and every AI app here reports what you built. Metadata only, no dependencies.",
   "type": "module",
   "bin": {
@@ -157,6 +157,7 @@
     "remote-mail-phone.mjs",
     "remote-setup.mjs",
     "remote-mail-stream.mjs",
+    "remote-mail-move.mjs",
     "remote-mail-instructions.mjs",
     "remote-instructions-door.mjs",
     "remote-mail-clean.mjs",

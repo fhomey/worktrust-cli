@@ -35,6 +35,7 @@ import { createSignatures } from "./remote-mail-signatures.mjs";
 import { createComposeDoor } from "./remote-mail-compose-door.mjs";
 import { createPhoneDrafts } from "./remote-mail-phone.mjs"; // CLI 0.11.26: a mailbox on the phone, drafted here, held words only
 import { createDraftStream } from "./remote-mail-stream.mjs"; // CLI 0.11.26: the draft's text live, for the phone that asked
+import { createMoves } from "./remote-mail-move.mjs"; // CLI 0.11.28: archive, trash and the way back (MAIL-ARCHIVE-TRASH.md)
 import { finishDraft } from "./remote-mail-clean.mjs"; // CLI 0.11.26: the e-mail and nothing else; the person's own instruction types
 
 /**
@@ -66,6 +67,7 @@ export async function createMail(o) {
   const sync = createMailSync({ index, transportOf, accounts, now: o.now, log: o.log, every: o.every,
     loadState: () => { try { return JSON.parse(readMailFile(stateFile)); } catch { return {}; } }, saveState: (s) => writeMailFile(stateFile, JSON.stringify(s)),
     onChange: () => pushAccounts(), onNew: (account, rows) => automations.run(account, rows) });
+  const moves = createMoves({ dir: o.dir, now: o.now, random: o.random, log: o.log, index, accountOf, transportOf, saveChoice: (id, folders) => { const a = accountOf(id); if (a) { vault.put({ ...a, folders }); transports.delete(id); } } });
   const outbox = createOutbox({ file: join(o.dir, "outbox.json"), now: o.now, later: o.later, log: o.log,
     drafts: { get: (id) => drafts.get(id) ?? null, set: (id, held) => drafts.set(id, held) },
     deliver: async (held) => { const a = accountOf(held.draft.account_id), t = a && transportOf(a); if (!t) return { ok: false, code: "transport_unavailable" };
@@ -227,7 +229,7 @@ export async function createMail(o) {
         if (!vault.remove(p.account_id)) return "not_found";
         index.removeAccount(p.account_id); sync.forget(p.account_id); transports.delete(p.account_id);
         for (const [id, held] of drafts) if (held.draft.account_id === p.account_id) { drafts.delete(id); attach.dropDraft(id); }
-        signatures.forget(p.account_id);
+        signatures.forget(p.account_id); moves.forget(p.account_id);
         o.log("mail_account_removed", { account_id: p.account_id });
         tell("mail.account.removed", { request_id: req, account_id: p.account_id }); return "taken";
       }
@@ -241,6 +243,17 @@ export async function createMail(o) {
         const msgs = index.thread(p.thread_id), a = accountOf(msgs[0].account_id), t = a && transportOf(a);
         if (t?.setFlags) Promise.all(msgs.filter((m) => m.remote_ref).map((m) => t.setFlags(m.remote_ref, { read: p.read, starred: p.starred }))).then((oks) => { if (oks.every(Boolean)) index.settle(p.thread_id); }).catch(() => {});
         tell("mail.flagged", { request_id: req, thread_id: p.thread_id }); return "taken";
+      }
+      // ARCHIVE AND TRASH (CLI 0.11.28, remote-mail-move.mjs): asked, then one receipt each, in the background (a server may be slow).
+      case "mail.caps.get": tell("mail.caps", await moves.capsBody(req, accounts(), p.refresh === true)); return "taken";
+      case "mail.folders.get": case "mail.folders.set": { const b = await moves.folders({ req, accountId: p.account_id, choice: env.type === "mail.folders.set" ? { archive: p.archive, trash: p.trash } : undefined }); if (!b) return "not_found"; tell("mail.folders", b); return "taken"; }
+      case "mail.move": case "mail.restore": {
+        const act = env.type === "mail.move" ? moves.move({ req, threadId: p.thread_id, to: p.to }) : moves.restore({ req, restoreId: p.restore_id });
+        act.then((r) => { tell(r.type, r.body); if (r.type === "mail.moved" && r.body.outcome === "done") pushAccounts(); })
+          .catch(() => tell(env.type === "mail.move" ? "mail.moved" : "mail.restored", env.type === "mail.move"
+            ? { request_id: req, thread_id: p.thread_id, to: p.to, outcome: "failed", code: "rejected", moved: 0, restore_id: null, restore_until: null }
+            : { request_id: req, restore_id: p.restore_id, thread_id: null, outcome: "failed", code: "rejected", moved: 0 }));
+        return "taken";
       }
       case "mail.draft.request": {
         const agent = p.agent ?? o.defaultAgent?.() ?? "claude-code";
@@ -294,5 +307,7 @@ export async function createMail(o) {
     return "taken";
   }
 
-  return { handle, start: () => { attach.sweep(); o.every(60 * 60_000, () => { attach.sweep(); phoneDrafts.sweep(); }); instructions.watch(); o.every(60_000, () => instructions.watch()); sync.start(); sync.syncAll().catch(() => {}); for (const a of accounts()) watch(a); }, instructions, stop: () => { sync.stop(); for (const w of watching.values()) { w.stopped = true; w.client?.close(); } index.close(); }, sync, outbox, index, vault, drafts };
+  /** A duplicate envelope of a move or a restore (the daemon's journal answered it): its stored receipt again, for that phone alone. */
+  const resend = (commandId, phone) => { const r = moves.receiptOf(commandId); if (r && (o.isPhone ?? ((id) => !knownBrowser(id)))(phone)) tellTo(phone)(r.type, r.body); };
+  return { handle, resend, moves, start: () => { attach.sweep(); o.every(60 * 60_000, () => { attach.sweep(); phoneDrafts.sweep(); moves.prune(); }); instructions.watch(); o.every(60_000, () => instructions.watch()); sync.start(); sync.syncAll().catch(() => {}); for (const a of accounts()) watch(a); }, instructions, stop: () => { sync.stop(); for (const w of watching.values()) { w.stopped = true; w.client?.close(); } index.close(); }, sync, outbox, index, vault, drafts };
 }

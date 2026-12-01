@@ -68,6 +68,17 @@ function openJson(file) {
   };
 }
 
+/** A thread out of the inbox: archived (a template, or the person's Archive) or trashed (CLI 0.11.28); a list asks for it by label. */
+/** `gone`: a message the server no longer had where the index thought (a ghost found by a move): hidden, never listed as archived. */
+const OUT = ["archived", "trashed", "gone"];
+const hidden = (labels) => labels.some((l) => OUT.includes(l));
+/**
+ * A THREAD IS OUT, MESSAGE BY MESSAGE (review 2026-12-01, P1): out only while something of it was moved out AND none of its inbox
+ * messages is still free of that mark. A reply that arrives after an archive is an inbox message without the mark: the thread
+ * is back in the list, its row and its unread count drawn from the messages that are in (never from the union).
+ */
+const isOut = (msgs) => msgs.some((m) => hidden(m.labels)) && !msgs.some((m) => m.folder === "inbox" && !hidden(m.labels));
+const shownOf = (msgs) => { const free = msgs.filter((m) => !hidden(m.labels)); return free.length ? free : msgs; };
 const matches = (row, q) => `${row.subject}\n${row.from_name ?? ""} ${row.from_address}\n${row.text}`.toLowerCase().includes(q.toLowerCase());
 const cursorOf = (row) => `${row.date}.${row.thread_id}`;
 const before = (row, cursor) => { const [date, id] = [Number(cursor.split(".")[0]), cursor.slice(cursor.indexOf(".") + 1)]; return row.date < date || (row.date === date && row.thread_id < id); };
@@ -92,10 +103,14 @@ export async function openMailIndex(dir, { fallback = false } = {}) {
       has_attachments: msgs.some((m) => m.attachments.length > 0), labels: [...new Set(msgs.flatMap((m) => m.labels))].slice(0, P.MAIL_LABELS_MAX),
     };
   };
-  const unread = (rows) => { const n = {}; for (const [, msgs] of threadsOf(rows)) if (msgs.some((m) => m.unread && !m.labels.includes("archived"))) n[msgs[0].account_id] = (n[msgs[0].account_id] ?? 0) + 1; return n; };
+  /** Unread threads per account, exactly as the list draws them: a thread that is in, with an unread message among those shown. */
+  const unread = (rows) => { const n = {}; for (const [, msgs] of threadsOf(rows)) if (!isOut(msgs) && shownOf(msgs).some((m) => m.unread)) n[msgs[0].account_id] = (n[msgs[0].account_id] ?? 0) + 1; return n; };
   const putOne = (row, batch) => {
     const held = store.all(row.account_id).find((r) => r.message_id === row.message_id);
-    store.put(held?.local ? { ...row, unread: held.unread, starred: held.starred, labels: held.labels, local: held.local } : row, { batch });
+    // Seen in INBOX again by a sync (moved back at the desk, by another client, or a ghost from a transient 404, same ref or not):
+    // the server's word wins, the mark goes (final review 2026-12-01).
+    const back = held && hidden(held.labels) && row.folder === "inbox" && row.remote_ref;
+    store.put(!back && held?.local ? { ...row, unread: held.unread, starred: held.starred, labels: held.labels, local: held.local } : row, { batch });
   };
   return {
     kind: store.kind,
@@ -107,8 +122,8 @@ export async function openMailIndex(dir, { fallback = false } = {}) {
     list({ account = null, query = null, label = null, cursor = null, limit = P.MAIL_LIST_DEFAULT }) {
       let rows = store.all(account);
       if (query) { const hits = store.search(query); rows = rows.filter((r) => (hits ? hits.has(r.message_id) : matches(r, query))); }
-      const threads = [...threadsOf(rows).values()].map((msgs) => ({ row: rowOf(msgs), msgs }))
-        .filter((t) => (label ? t.row.labels.includes(label) : !t.row.labels.includes("archived")))
+      const threads = [...threadsOf(rows).values()].map((msgs) => ({ row: rowOf(label ? msgs : shownOf(msgs)), msgs }))
+        .filter((t) => (label ? t.msgs.some((m) => m.labels.includes(label)) : !isOut(t.msgs)))
         .map((t) => ({ ...t.row, date: t.row.received_at })).sort((a, b) => b.date - a.date || (a.thread_id < b.thread_id ? 1 : -1));
       const after = cursor ? threads.filter((t) => before(t, cursor)) : threads;
       const page = after.slice(0, limit), more = after.length > limit;
@@ -121,6 +136,22 @@ export async function openMailIndex(dir, { fallback = false } = {}) {
     flag(threadId, { read, starred, addLabel, archive }) {
       const msgs = store.all(null).filter((r) => r.thread_id === threadId);
       for (const m of msgs) store.put({ ...m, ...(read === undefined ? {} : { unread: !read }), ...(starred === undefined ? {} : { starred }), labels: [...new Set([...m.labels, ...(addLabel ? [addLabel] : []), ...(archive ? ["archived"] : [])])], local: true });
+      return msgs.length;
+    },
+    /**
+     * A THREAD MOVED OUT (archive or trash, CLI 0.11.28) or BACK: `label` archived | trashed on each message that moved (the
+     * thread leaves the list when no inbox message is left without it) or off again; `refs` (message_id → where it is now) moves those rows' folder and remote_ref. Out: marked
+     * local, so a sync does not put the inbox copy back before the server's own word; back: the mark dropped, so the next sync
+     * reads the message where it now is.
+     */
+    moved(threadId, label, refs, out = true) {
+      const msgs = store.all(null).filter((r) => r.thread_id === threadId);
+      for (const m of msgs) {
+        if (!refs.has(m.message_id)) continue; // only the messages that moved: an inbox message left behind keeps the thread in the list
+        const where = refs.get(m.message_id), labels = out ? [...new Set([...m.labels, label])] : m.labels.filter((l) => l !== label);
+        const row = { ...m, labels, ...(where !== undefined ? { folder: out ? label : "inbox", ...(where ? { remote_ref: where } : {}) } : {}) };
+        if (out) store.put({ ...row, local: true }); else { const { local: _l, ...rest } = row; store.put(rest); }
+      }
       return msgs.length;
     },
     /** The provider took the change: the next sync's flags count again. */

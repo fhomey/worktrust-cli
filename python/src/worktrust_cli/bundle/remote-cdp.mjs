@@ -17,6 +17,8 @@ export function spawnBrowserOnPipe(file, args, env) {
   if (args.some((a) => /^--remote-debugging-(port|address)/.test(a))) throw new Error("a debugging port is never opened");
   if (!args.includes("--remote-debugging-pipe")) throw new Error("the browser is driven over its pipe only");
   const child = spawn(file, args, { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], detached: process.platform !== "win32", windowsHide: true, env });
+  // The browser's end resets its pipes (ECONNRESET on Linux, EPIPE on a write after it): `exited` says it, and an unheard error would end this process.
+  for (const pipe of [child.stdio[3], child.stdio[4]]) pipe?.on("error", () => {});
   const exited = new Promise((resolve) => { child.on("exit", (code) => resolve(code)); child.on("error", () => resolve(-1)); });
   return {
     pid: child.pid,

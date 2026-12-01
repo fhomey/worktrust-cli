@@ -79,6 +79,14 @@ export function normalise(m, folder) {
  * One mailbox. `tokens()` / `saveTokens(t)`: the account's tokens (kept sealed by the caller); `clientId`. → the transport
  * interface the sync engine and the outbox use: sync(state), body(ref), setFlags(ref, flags), send(held, original).
  */
+/**
+ * EVERY CALL ASKS FOR IMMUTABLE IDS (final review 2026-12-01, P2): "This header only applies to the request it is included with.
+ * If you want to always use immutable IDs, you must include this header with every API request"; and container types
+ * (mailFolder) keep their regular ids either way (https://learn.microsoft.com/en-us/graph/outlook-immutable-id). One header on
+ * every /me/messages and /me/mailFolders call, so an id read in one call is the same form as an id read in another; check-remote-cli
+ * rule X refuses a call to those paths without it.
+ */
+const IMMUTABLE = ['IdType="ImmutableId"'];
 export function createGraphMailbox({ clientId, tokens, saveTokens, hosts = GRAPH_HOSTS, fetchImpl = fetch, now = Date.now }) {
   let running = 0;
   const waiting = [];
@@ -135,8 +143,51 @@ export function createGraphMailbox({ clientId, tokens, saveTokens, hosts = GRAPH
       return r.status === 200 && typeof r.json.body?.content === "string" ? r.json.body.content : null;
     },
     async setFlags(ref, { read, starred }) {
-      const r = await call("PATCH", `/me/messages/${encodeURIComponent(ref)}`, { body: { ...(read === undefined ? {} : { isRead: read }), ...(starred === undefined ? {} : { flag: { flagStatus: starred ? "flagged" : "notFlagged" } }) } });
+      const r = await call("PATCH", `/me/messages/${encodeURIComponent(ref)}`, { prefer: IMMUTABLE, body: { ...(read === undefined ? {} : { isRead: read }), ...(starred === undefined ? {} : { flag: { flagStatus: starred ? "flagged" : "notFlagged" } }) } });
       return r.status === 200;
+    },
+    /**
+     * ARCHIVE AND TRASH (CLI 0.11.28, MAIL-ARCHIVE-TRASH.md): Graph's own well-known folders, `archive` (asked: a mailbox
+     * without one says 404, and Archive is then not offered) and `deleteditems`. Ids are immutable (Prefer IdType), so the
+     * way back moves the same id to `inbox`.
+     */
+    async moveCaps() {
+      const r = await call("GET", "/me/mailFolders/archive?$select=id", { prefer: IMMUTABLE });
+      if (r.status === 401 || r.status === 403) return { archive: false, trash: false, undo: false, limit: "auth_failed" };
+      if (r.status === 0 || r.status >= 500) return { archive: false, trash: false, undo: false, limit: "offline" };
+      const archive = r.status === 200;
+      return { archive, trash: true, undo: true, limit: archive ? null : "no_folder" };
+    },
+    /** `refs`: Graph ids in the inbox; `to`: archive or trash. → { ok, moved: [{ ref, dest_uid: the id }] } or { ok: false, code }. */
+    async moveOut(refs, to) {
+      const moved = [], absent = [];
+      // Only what is IN THE INBOX now (review 2026-12-01, P3): a message moved elsewhere since the sync is left where it is.
+      const inbox = await call("GET", "/me/mailFolders/inbox?$select=id", { prefer: IMMUTABLE }); // the same header as the messages' parentFolderId below
+      if (inbox.status !== 200 || typeof inbox.json?.id !== "string") return { ok: false, code: inbox.status === 0 ? "unreachable" : inbox.status === 401 || inbox.status === 403 ? "auth_failed" : "rejected" };
+      for (const ref of refs) {
+        const where = await call("GET", `/me/messages/${encodeURIComponent(ref)}?$select=parentFolderId`, { prefer: IMMUTABLE });
+        if (where.status === 404 || (where.status === 200 && where.json?.parentFolderId !== inbox.json.id)) { absent.push(ref); continue; }
+        // Not known where it is (429, 5xx, no answer): never moved on a guess (re-review P3-2).
+        if (where.status !== 200) return moved.length ? { ok: false, code: "partial" } : { ok: false, code: where.status === 0 ? "unreachable" : where.status === 401 || where.status === 403 ? "auth_failed" : "rejected" };
+        const r = await call("POST", `/me/messages/${encodeURIComponent(ref)}/move`, { body: { destinationId: to === "archive" ? "archive" : "deleteditems" }, prefer: IMMUTABLE, once: true });
+        if (r.status === 404) { absent.push(ref); continue; } // gone already: left out
+        if (r.status !== 201 && r.status !== 200) return moved.length ? { ok: false, code: "partial" } : { ok: false, code: r.status === 0 ? "unreachable" : r.status === 401 || r.status === 403 ? "auth_failed" : "rejected" };
+        const id = typeof r.json?.id === "string" ? r.json.id : ref;
+        moved.push({ ref, dest: to, dest_validity: null, dest_uid: id });
+      }
+      return moved.length ? { ok: true, moved, absent } : { ok: false, code: "not_in_inbox", absent };
+    },
+    /** The way back: each moved id to `inbox`. → { ok, back: [{ dest_uid, ref }] } or { ok: false, code }. */
+    async moveBack(items) {
+      if (!(await access())) return { ok: false, code: "auth_failed", sent: false }; // signed out: nothing was asked of Graph
+      const back = [];
+      for (const item of items) {
+        const r = await call("POST", `/me/messages/${encodeURIComponent(item.dest_uid)}/move`, { body: { destinationId: "inbox" }, prefer: IMMUTABLE, once: true });
+        if (r.status === 404) continue;
+        if (r.status !== 201 && r.status !== 200) return back.length ? { ok: false, code: "partial" } : { ok: false, code: r.status === 0 ? "unreachable" : r.status === 401 || r.status === 403 ? "auth_failed" : "rejected", sent: !(r.status === 401 || r.status === 403) };
+        back.push({ dest_uid: item.dest_uid, ref: typeof r.json?.id === "string" ? r.json.id : item.dest_uid });
+      }
+      return back.length ? { ok: true, back } : { ok: false, code: "not_in_inbox" };
     },
     /** AFTER the phone's approval only. `original`: the replied or forwarded message's Graph id, or null for new. */
     async send(held, original, files = []) {
@@ -148,14 +199,14 @@ export function createGraphMailbox({ clientId, tokens, saveTokens, hosts = GRAPH
       const fail = (status) => ({ ok: false, code: status === 0 ? "interrupted" : status === 401 || status === 403 ? "auth_failed" : "rejected" });
       if (!(await access())) return { ok: false, code: "auth_failed" };
       const step = { reply: "createReply", reply_all: "createReplyAll", forward: "createForward" }[d.mode];
-      const made = step && original ? await call("POST", `/me/messages/${encodeURIComponent(original)}/${step}`, { body: {}, once: true }) : await call("POST", "/me/messages", { body: fields, once: true });
+      const made = step && original ? await call("POST", `/me/messages/${encodeURIComponent(original)}/${step}`, { body: {}, prefer: IMMUTABLE, once: true }) : await call("POST", "/me/messages", { body: fields, prefer: IMMUTABLE, once: true });
       if (made.status !== 201 || typeof made.json.id !== "string") return fail(made.status);
-      if (step && original) { const patched = await call("PATCH", `/me/messages/${encodeURIComponent(made.json.id)}`, { body: fields, once: true }); if (patched.status !== 200) return fail(patched.status); }
+      if (step && original) { const patched = await call("PATCH", `/me/messages/${encodeURIComponent(made.json.id)}`, { body: fields, prefer: IMMUTABLE, once: true }); if (patched.status !== 200) return fail(patched.status); }
       for (const f of files) {
-        const added = await call("POST", `/me/messages/${encodeURIComponent(made.json.id)}/attachments`, { body: { "@odata.type": "#microsoft.graph.fileAttachment", name: f.name, contentType: f.mime, contentBytes: Buffer.from(f.bytes).toString("base64") }, once: true });
+        const added = await call("POST", `/me/messages/${encodeURIComponent(made.json.id)}/attachments`, { body: { "@odata.type": "#microsoft.graph.fileAttachment", name: f.name, contentType: f.mime, contentBytes: Buffer.from(f.bytes).toString("base64") }, prefer: IMMUTABLE, once: true });
         if (added.status !== 201) return fail(added.status);
       }
-      const sent = await call("POST", `/me/messages/${encodeURIComponent(made.json.id)}/send`, { once: true });
+      const sent = await call("POST", `/me/messages/${encodeURIComponent(made.json.id)}/send`, { prefer: IMMUTABLE, once: true });
       return sent.status === 202 ? { ok: true } : fail(sent.status);
     },
   };

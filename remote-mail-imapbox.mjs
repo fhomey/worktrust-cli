@@ -12,12 +12,19 @@
  *             marks read); a cut message says so (`text_is_preview`) and the thread view fetches it again up to 1 MiB
  *   sending   one SMTP connection per message, then APPEND to Sent where the server does not keep a copy itself (Gmail
  *             does). The APPEND failing never turns a sent message into a failed one.
+ *   moving    archive and trash (CLI 0.11.28, MAIL-ARCHIVE-TRASH.md): to the folder the server MARKS (RFC 6154 \Archive, \Trash;
+ *             Gmail's \All is its archive, X-GM-EXT-1), never a folder guessed by name; UID MOVE, else UID COPY + \Deleted +
+ *             UID EXPUNGE of exactly those UIDs (UIDPLUS), else refused `no_move`; UIDVALIDITY compared before anything moves
+ *             (`stale`); the way back from COPYUID (UIDPLUS), Gmail's archive undone by a COPY back to INBOX (a label added)
  *   watching  IDLE where advertised (renewed every four minutes with a NOOP between, so a half-dead socket fails its
  *             timeout), polling otherwise
  * `connect` maps a server to where a test dials and which CA it trusts (code only, never the environment).
  */
 import * as P from "./remote-protocol.mjs";
 import { ImapError, openImap } from "./remote-mail-imap.mjs";
+
+const moveCode = (e) => (e?.code === "auth_failed" || e?.code === "app_password_needed" ? "auth_failed" : e?.code === "rejected" ? "rejected" : e?.code === "unsupported" ? "no_move" : "unreachable");
+const splitRef = (ref) => { const [folder, validity, uid] = String(ref).split("\n"); return { folder, validity, uid: Number(uid) }; };
 import { sendSmtp, verifySmtp } from "./remote-mail-smtp.mjs";
 import { readMessage, writeMessage } from "./remote-mail-mime.mjs";
 import { decodeWords } from "./remote-mail-text.mjs";
@@ -79,6 +86,12 @@ export function createImapMailbox({ account, connect = () => ({}), now = Date.no
     return c;
   };
   let conn = null, uidv = new Map();
+  /** LIST read once: the selectable folders with their flags, and the rules over them (remote-protocol mail-folders.ts). */
+  const folderInfoOn = async (c) => {
+    const boxes = (await c.list()).filter((b) => b.name).map((b) => ({ name: b.name, flags: b.flags }));
+    const gmail = c.capabilities.has("X-GM-EXT-1"), facts = P.folderFacts(boxes, gmail);
+    return { boxes, facts, names: facts.names, marked: facts.marked, options: facts.options, gmail, move: c.capabilities.has("MOVE"), plus: c.capabilities.has("UIDPLUS") };
+  };
   const sentOf = async (c) => {
     const boxes = await c.list();
     return boxes.find((b) => b.flags.some((f) => f.toLowerCase() === "\\sent"))?.name ?? SENT_NAMES.find((n) => boxes.some((b) => b.name === n)) ?? null;
@@ -132,6 +145,80 @@ export function createImapMailbox({ account, connect = () => ({}), now = Date.no
       const s = servers.smtp, { user, pass } = credentials(), sent = await sendSmtp({ host: s.host, port: s.port, security: s.tls, user, pass, from: account.address, rcpt: [...d.to, ...d.cc, ...d.bcc], raw, ...connect(s) });
       if (sent.ok && servers.appendSent) { try { const c = await open(); try { const box = await sentOf(c); if (box) await c.append(box, ["\\Seen"], raw); } finally { await c.logout(); } } catch { /* the copy in Sent is a convenience; the message went */ } }
       return sent;
+    },
+    /**
+     * WHAT THIS MAILBOX CAN DO WITH ONE MESSAGE (MAIL-ARCHIVE-TRASH.md), measured: its marked folders and its commands.
+     * → { archive, trash, undo, limit, folders: { archive, trash }, gmail, move, plus }.
+     */
+    async moveCaps(chosen = null) {
+      const c = await open();
+      try {
+        const info = await folderInfoOn(c);
+        // The server's mark wins; else the person's choice while it still fits its role (owner, 2026-12-01; mail-folders.ts); never a name guessed.
+        const eff = P.effectiveFolders(info.facts, info.boxes, chosen), folders = { archive: eff.archive, trash: eff.trash };
+        const { gmail, move, plus } = info, can = move || plus, archive = can && folders.archive !== null, trash = can && folders.trash !== null;
+        const limit = !can ? "no_move" : !archive || !trash ? (eff.gone ? "folder_gone" : "no_folder") : !plus ? "no_undo" : null;
+        // Gmail's archive is a label: put back by a COPY only when the archive IS the marked \All (re-review P3-5); any other folder moves back.
+        const copyArchive = gmail && folders.archive !== null && folders.archive === info.facts.marked.archive;
+        return { archive, trash, undo: plus && (archive || trash), limit, folders, marked: info.facts.marked, gmail, copyArchive, move, plus };
+      } finally { await c.logout(); }
+    },
+    /** The server's folders (selectable ones, as LIST names them) and the ones it MARKS as archive and trash. */
+    async folderInfo() { const c = await open(); try { return await folderInfoOn(c); } finally { await c.logout(); } },
+    /**
+     * Messages of INBOX (`refs`, as the index holds them) to the marked folder of `to`. Nothing moves when INBOX was re-keyed
+     * since (`stale`); messages already gone are left out (none left: `not_in_inbox`). → { ok, moved: [{ ref, dest, dest_validity,
+     * dest_uid }] } (dest_uid null: no COPYUID, so no way back) or { ok: false, code }.
+     */
+    async moveOut(refs, to, caps) {
+      const dest = caps.folders[to];
+      if (!dest) return { ok: false, code: "no_folder" };
+      if (!caps.move && !caps.plus) return { ok: false, code: "no_move" };
+      const wanted = refs.map(splitRef);
+      if (wanted.some((r) => r.folder !== "INBOX" || !Number.isSafeInteger(r.uid))) return { ok: false, code: "not_in_inbox" };
+      let c = null;
+      try {
+        c = await open();
+        const s = await c.select("INBOX", { readOnly: false });
+        if (wanted.some((r) => String(s.uidvalidity) !== r.validity)) return { ok: false, code: "stale" };
+        const there = new Set(await c.uidSearch(`UID ${wanted.map((r) => r.uid).join(",")}`));
+        const uids = wanted.map((r) => r.uid).filter((u) => there.has(u));
+        // Asked but no longer in INBOX (deleted or filed elsewhere since the sync): said, so the index stops counting them as in (re-review P2-1).
+        const absent = wanted.filter((r) => !there.has(r.uid)).map((r) => `INBOX\n${r.validity}\n${r.uid}`);
+        if (uids.length === 0) return { ok: false, code: "not_in_inbox", absent };
+        let copy;
+        if (c.capabilities.has("MOVE")) copy = await c.uidMove(uids, dest);
+        else {
+          copy = await c.uidCopy(uids, dest);
+          try { await c.uidExpunge(uids); } catch { return { ok: false, code: "partial" }; }
+        }
+        return { ok: true, absent, moved: uids.map((u) => ({ ref: `INBOX\n${s.uidvalidity}\n${u}`, dest, dest_validity: copy?.validity ?? null, dest_uid: copy?.map.get(u) ?? null })) };
+      } catch (e) { return { ok: false, code: moveCode(e) }; } finally { await c?.logout(); }
+    },
+    /**
+     * THE WAY BACK of moved messages: each from where it went back to INBOX, only while that folder keeps the same UIDVALIDITY.
+     * Gmail's archive is a label taken off, so it is put back by a COPY to INBOX (never an expunge from All Mail). → { ok, back:
+     * [{ dest_uid, ref }] } (ref: the new INBOX ref where COPYUID said it) or { ok: false, code }.
+     */
+    async moveBack(items, how, caps) {
+      if (items.length === 0) return { ok: false, code: "not_in_inbox" };
+      const from = items[0].dest;
+      let c = null, wrote = false; // `sent`: whether the COPY or MOVE was written (a failure before it gives the way back again)
+      try {
+        c = await open();
+        const s = await c.select(from, { readOnly: false });
+        if (items.some((i) => i.dest !== from || String(s.uidvalidity) !== String(i.dest_validity))) return { ok: false, code: "stale" };
+        const there = new Set(await c.uidSearch(`UID ${items.map((i) => i.dest_uid).join(",")}`));
+        const uids = items.map((i) => i.dest_uid).filter((u) => there.has(u));
+        if (uids.length === 0) return { ok: false, code: "not_in_inbox" };
+        let copy;
+        if (how !== "copy" && !c.capabilities.has("MOVE") && !caps.plus) return { ok: false, code: "no_move", sent: false };
+        wrote = true;
+        if (how === "copy") copy = await c.uidCopy(uids, "INBOX");
+        else if (c.capabilities.has("MOVE")) copy = await c.uidMove(uids, "INBOX");
+        else { copy = await c.uidCopy(uids, "INBOX"); try { await c.uidExpunge(uids); } catch { return { ok: false, code: "partial" }; } }
+        return { ok: true, back: uids.map((u) => ({ dest_uid: u, ref: copy?.map.has(u) ? `INBOX\n${copy.validity}\n${copy.map.get(u)}` : null })) };
+      } catch (e) { return { ok: false, code: moveCode(e), sent: wrote }; } finally { await c?.logout(); }
     },
     /** Adding the account: IMAP sign-in and folders, then SMTP sign-in. → { ok } or { ok: false, code }. */
     async verify() {

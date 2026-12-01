@@ -470,6 +470,7 @@ export const ID_PREFIXES = {
   mms: "a mail message of one account (mail.ts): derived from its Message-ID, only ever inside a sealed body",
   mdr: "one mail draft (mail.ts), minted by the computer, only ever inside a sealed body",
   mat: "a file attached to a mail draft (mail-compose.ts), only ever inside a sealed body",
+  mrs: "the way back of one archived or trashed mail thread (mail-move.ts), minted by the computer, only ever inside a sealed body",
   sig: "one signature of a mail account (mail-compose.ts), only ever inside a sealed body",
   tpl: "one personal automation template (mail.ts), only ever inside a sealed body",
   rpt: "a computer's report of its devices' counts to the issuer (CLI 0.11.23, ISSUER.md §13): sent once, answered once",
@@ -3118,7 +3119,10 @@ export const MAIL_REWRITE_KINDS = ["improve", "shorter", "formal", "friendlier",
 /** What a computer offers beyond reading, agent drafts and sending (mail.accounts `features`); absent: none of them. */
 /** `phone_draft` (CLI 0.11.26, MAIL-ON-PHONE.md §6): a mailbox on the PHONE drafted by this computer's agent from the thread the phone sends sealed.
  * `draft_stream` (CLI 0.11.26, owner 2026-11-25): the draft's text as the agent writes it (mail.draft.progress `text_delta`), for a request with `stream`.
- * `instructions` (MAIL-INSTRUCTIONS.md): the instruction files, synced between phone and computer. */
+ * `instructions` (MAIL-INSTRUCTIONS.md): the instruction files, synced between phone and computer.
+ * FROZEN since CLI 0.11.26 (2026-11-30, mail-move.ts): every phone validates this list with oneOf, so a new member makes an older
+ * phone refuse the whole mail.accounts and lose its mail (release 49's lesson). A new door is ASKED FOR instead (mail.caps.get);
+ * test-remote-mail-move.mjs holds the list as it is. */
 export const MAIL_FEATURES = ["compose", "rewrite", "attachments", "signatures", "format", "phone_draft", "draft_stream", "instructions"]         ;
 
 export const MAIL_ATTACHMENT_CHUNK = 524_288, MAIL_ATTACHMENT_MAX_FILES = 10, MAIL_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024, MAIL_ATTACHMENT_MAX_TOTAL = 25 * 1024 * 1024;
@@ -3176,6 +3180,204 @@ export function mailComposeRule(type        , value         , addressOk         
 
 /** What a phone may ask of this computer, from its mail.accounts `features` (absent: nothing beyond the first doors). */
 export const mailFeatureOn = (features                               , feature             )          => (features ?? []).includes(feature);
+
+// ---- packages/remote-protocol/src/mail-folders.ts
+/**
+ * WHICH FOLDER OF AN IMAP MAILBOX IS ITS ARCHIVE AND ITS TRASH (owner, 2026-12-01; re-review 2026-12-01 P2-3), ONCE for the
+ * computer's CLI (its generated copy) and the phone: pure rules over what LIST answered.
+ *
+ *   marked     a folder the server MARKS (RFC 6154 \Archive, \Trash; Gmail's \All, X-GM-EXT-1) is that role's, always
+ *   options    what the person may pick for a role: a selectable folder, never INBOX, never the other role's marked folder,
+ *              never one the server marks for another use (Archive: not \Trash \Junk \Drafts \Sent \All; Trash: not \Sent
+ *              \Drafts \All \Archive), and only a name the mover can send (printable ASCII: modified UTF-7 as servers send it)
+ *   effective  the marked folder, else the person's choice while it is still an option and not the other role's folder
+ *   refusal    why a choice is not kept: inbox, same (the two roles one folder, the other's marked one included), not_found,
+ *              special (a folder for another use, or a name that cannot be sent)
+ * `decodeMailboxName` turns modified UTF-7 ("Arch&AO0-v") into the name a person reads ("Archív"), for display only.
+ */
+
+export const MAIL_FOLDERS_OFFERED = 200, MAIL_FOLDER_NAME_LIMIT = 255;
+
+const EXCLUDE                                                  = { archive: ["\\trash", "\\junk", "\\drafts", "\\sent", "\\all"], trash: ["\\sent", "\\drafts", "\\all", "\\archive"] };
+const other = (role            )             => (role === "archive" ? "trash" : "archive");
+const isInbox = (name        ) => name.toUpperCase() === "INBOX";
+/** A name the IMAP client can send as a quoted string (modified UTF-7 keeps every real folder name inside this). */
+export const sendableFolder = (name        )          => /^[\x20-\x7e]+$/.test(name) && name.length <= MAIL_FOLDER_NAME_LIMIT;
+
+export function folderFacts(boxes                      , gmail         )              {
+  const usable = boxes.filter((b) => b.name && !b.flags.some((f) => f.toLowerCase() === "\\noselect"));
+  const flagsOf = new Map                  ();
+  for (const b of usable) flagsOf.set(b.name, [...(flagsOf.get(b.name) ?? []), ...b.flags.map((f) => f.toLowerCase())]);
+  const markedOf = (flag        ) => usable.find((b) => b.flags.some((f) => f.toLowerCase() === flag))?.name ?? null;
+  const trash = markedOf("\\trash"), archived = markedOf(gmail ? "\\all" : "\\archive");
+  // One folder marked for both serves Trash only; Archive then needs the person's choice (final review 2026-12-01, P3 e).
+  const marked = { archive: archived !== null && archived === trash ? null : archived, trash };
+  const names = [...flagsOf.keys()];
+  const fits = (role            , name        ) => !isInbox(name) && sendableFolder(name) && name !== marked[other(role)] && !(flagsOf.get(name) ?? []).some((f) => EXCLUDE[role].includes(f));
+  // A role the server marks offers nothing to pick (P3 g).
+  const offer = (role            ) => (marked[role] ? [] : names.filter((n) => fits(role, n)).slice(0, MAIL_FOLDERS_OFFERED));
+  return { names, marked, options: { archive: offer("archive"), trash: offer("trash") } };
+}
+
+/** Whether `name` may serve `role` (checked against the whole list, not the offered slice). */
+function fitsRole(facts             , boxes                      , role            , name        )          {
+  if (isInbox(name) || !sendableFolder(name) || name === facts.marked[other(role)] || !facts.names.includes(name)) return false;
+  return !boxes.some((b) => b.name === name && b.flags.some((f) => EXCLUDE[role].includes(f.toLowerCase())));
+}
+
+/** The folder each role uses: the marked one, else the choice while it still fits and is not the other role's folder; `gone`: a choice the server no longer lists. */
+export function effectiveFolders(facts             , boxes                      , chosen                               )                                                                  {
+  const pick = (role            )                => facts.marked[role] ?? (chosen?.[role] && fitsRole(facts, boxes, role, chosen[role] ) ? chosen[role]  : null);
+  let archive = pick("archive");
+  const trash = pick("trash");
+  if (archive !== null && archive === trash) archive = facts.marked.archive; // one folder never serves both
+  const gone = (["archive", "trash"]         ).some((role) => !facts.marked[role] && !!chosen?.[role] && !facts.names.includes(chosen[role] ));
+  return { archive, trash, gone };
+}
+
+export function folderChoiceRefusal(facts             , boxes                      , choice            )                       {
+  const picked = (["archive", "trash"]         ).filter((role) => choice[role] !== null);
+  if (picked.some((role) => isInbox(choice[role] ))) return "inbox";
+  if (choice.archive !== null && choice.archive === choice.trash) return "same";
+  if (picked.some((role) => choice[role] === facts.marked[other(role)])) return "same";
+  if (picked.some((role) => !facts.names.includes(choice[role] ))) return "not_found";
+  if (picked.some((role) => !fitsRole(facts, boxes, role, choice[role] ))) return "special";
+  return null;
+}
+
+/** Modified UTF-7 (RFC 3501 §5.1.3) as a person reads it; a malformed name is shown as it came. */
+export function decodeMailboxName(name        )         {
+  const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+,";
+  try {
+    return name.replace(/&([^-]*)-/g, (_all, run        ) => {
+      if (run === "") return "&";
+      let bits = 0, acc = 0;
+      const bytes           = [];
+      for (const ch of run) { const v = B64.indexOf(ch); if (v < 0) throw new Error("mutf7"); acc = (acc << 6) | v; bits += 6; if (bits >= 8) { bits -= 8; bytes.push((acc >> bits) & 0xff); } }
+      let out = "";
+      for (let i = 0; i + 1 < bytes.length; i += 2) out += String.fromCharCode((bytes[i]  << 8) | bytes[i + 1] );
+      return out;
+    });
+  } catch { return name; }
+}
+
+// ---- packages/remote-protocol/src/mail-move.ts
+/**
+ * ARCHIVE, TRASH AND THEIR WAY BACK (owner, 2026-11-29: "do that"; docs/remote-agents/MAIL-ARCHIVE-TRASH.md). Sealed device
+ * commands and transient device events like the rest of mail.ts, which spreads these into its own lists, so
+ * check-remote-protocol rule M holds them too: device scope, the transient lane only, `request_id` inside, nothing of a mail
+ * outside a seal.
+ *
+ *   mail.caps.get   what each of this computer's mailboxes can do, MEASURED there (an IMAP server's special-use folders and
+ *                   its MOVE / UIDPLUS, Graph's archive folder): `archive`, `trash`, and whether a move can be taken back
+ *                   (`undo`); a mailbox that cannot says why (`limit`). The phone shows only what a mailbox can do.
+ *   mail.move       one thread's messages in the inbox to the mailbox's own Archive or Trash. ONE receipt, never content:
+ *                   done (with how many moved and a `restore_id` where the way back is known), not_found, unsupported, or
+ *                   failed with its class. Never a guessed folder; never a plain EXPUNGE.
+ *   mail.restore    the way back of one done move, by its `restore_id`: the computer moves exactly what it moved back to
+ *                   where it came from (it kept the origin; the phone names no folder). Single use, within
+ *                   MAIL_RESTORE_MS.
+ *
+ *   mail.folders.get / .set   (owner, 2026-12-01) an IMAP mailbox whose server marks no \Archive or \Trash: the person picks
+ *                   each ONCE from the server's own folders (LIST). Kept with the mailbox on this computer; a folder the server
+ *                   marks still wins; INBOX, a folder not on the server and the same folder for both are refused; a chosen
+ *                   folder that later disappears reads `folder_gone` in mail.caps (and a move to it `no_folder`).
+ *
+ * VERSIONS MEET BY ASKING (the pattern of history.ts): a phone sends mail.move only to a computer whose mail.caps said so. An
+ * older computer does NOT refuse mail.caps.get by name: its envelope check drops an unknown type in silence (and so does an older
+ * gateway), so the phone decides by the release the computer NAMED (before 0.11.28: nothing asked, "update"), and reads a
+ * silence as "did not answer", never as "update" (mobile mail/data/move-version.ts; test-remote-mail-old-cli). An older phone never asks,
+ * so it is never sent mail.caps, mail.moved or mail.restored: nothing here is pushed to every phone, and mail.accounts
+ * `features` stays EXACTLY the list every phone since release 61 knows (an older phone refuses a list member it does not
+ * know: release 49's lesson). Pure data and rules.
+ */
+
+export const MAIL_MOVE_TO = ["archive", "trash"]         ;
+
+export const MAIL_MOVE_OUTCOMES = ["done", "not_found", "unsupported", "failed"]         ;
+
+/**
+ * WHY A MOVE OR ITS WAY BACK DID NOT HAPPEN, as a class (never a server's words):
+ *   no_folder      the mailbox has no such special-use folder (RFC 6154 \Archive / \Trash; Graph's archive): never guessed
+ *   no_move        the server has neither MOVE nor UIDPLUS, so one message cannot be moved alone (no plain EXPUNGE, ever)
+ *   stale          the folder was re-keyed (UIDVALIDITY changed) since the list: nothing moved; the list is read again
+ *   not_in_inbox   the thread has no message in the inbox any more
+ *   used           a way back taken already; expired: past MAIL_RESTORE_MS; partial: the server took a copy and then
+ *                  refused to remove the original (both stand; nothing else tried)
+ *   auth_failed, unreachable, rejected   the server's answer, as everywhere in mail
+ */
+/** `not_sent` (re-review 2026-12-01): a way back refused BEFORE anything was written: it still stands and may be asked again. FROZEN once released with CLI 0.11.28. */
+export const MAIL_MOVE_CLASSES = ["no_folder", "no_move", "stale", "not_in_inbox", "used", "expired", "partial", "auth_failed", "unreachable", "rejected", "not_sent"]         ;
+
+/** Why a mailbox offers neither act or no way back: its folders, its server's commands, or it could not be asked now. */
+/** FROZEN once released with CLI 0.11.28 (every phone that asks validates it with oneOf): a new reason is a new door, never a new member. */
+export const MAIL_CAPS_LIMITS = ["no_folder", "no_move", "no_undo", "offline", "auth_failed", "not_configured", "folder_gone"]         ;
+
+/** How long the computer keeps a move's way back (the phone offers Undo for seconds; a later restore is the same door). */
+export const MAIL_RESTORE_MS = 24 * 60 * 60_000;
+/** At most this many messages of one thread move in one act (the thread view's own cap, twice over for the inbox and Sent). */
+export const MAIL_MOVE_MAX = 60;
+
+const moveRequest = id("cmd");
+/** A folder as the server names it in LIST (modified UTF-7, so ASCII); at most this many listed. */
+export const MAIL_FOLDER_NAME_MAX = 255, MAIL_FOLDERS_MAX = 200;
+const folderName = text(MAIL_FOLDER_NAME_MAX, 1);
+/** Why a folder choice was not kept: INBOX, the same folder for both, not on the server, not an IMAP mailbox, or the server could not be asked. */
+/** `special`: a folder the server marks for another use, or a name that cannot be sent. FROZEN once released with CLI 0.11.28. */
+export const MAIL_FOLDERS_REFUSALS = ["inbox", "same", "not_found", "special", "not_imap", "unreachable", "auth_failed"]         ;
+export const MAIL_MOVE_COMMAND_SPECS = {
+  /** `refresh`: measured again now, not from the computer's cache. */
+  "mail.caps.get": object({ refresh: optional(bool()) }),
+  "mail.move": object({ thread_id: id("mth"), to: oneOf(MAIL_MOVE_TO) }),
+  "mail.restore": object({ restore_id: id("mrs") }),
+  "mail.folders.get": object({ account_id: id("mac") }),
+  /** null: no choice (the server's marks alone). */
+  "mail.folders.set": object({ account_id: id("mac"), archive: nullable(folderName), trash: nullable(folderName) }),
+}         ;
+
+const MOVE_MINUTE = 60_000;
+/** A move or a restore lives one minute: a computer that wakes later never acts on an ask the phone already called unconfirmed. */
+export const MAIL_MOVE_TTL_MS = { "mail.caps.get": 2 * MOVE_MINUTE, "mail.move": 1 * MOVE_MINUTE, "mail.restore": 1 * MOVE_MINUTE, "mail.folders.get": 2 * MOVE_MINUTE, "mail.folders.set": 2 * MOVE_MINUTE }         ;
+
+/** `chosen` (owner, 2026-12-01): the person's own Archive and Trash folders of an IMAP mailbox, when it has any (so the app can show and change them). */
+export const MAIL_CAPS_ROW_SPEC = object({ account_id: id("mac"), archive: bool(), trash: bool(), undo: bool(), limit: nullable(oneOf(MAIL_CAPS_LIMITS)), checked_at: nullable(int(0)), chosen: optional(object({ archive: nullable(text(255, 1)), trash: nullable(text(255, 1)) })) });
+export const MAIL_MOVE_EVENT_SPECS = {
+  "mail.caps": object({ request_id: moveRequest, accounts: list(MAIL_CAPS_ROW_SPEC, 10) }),
+  "mail.moved": object({
+    request_id: moveRequest, thread_id: id("mth"), to: oneOf(MAIL_MOVE_TO), outcome: oneOf(MAIL_MOVE_OUTCOMES), code: nullable(oneOf(MAIL_MOVE_CLASSES)),
+    moved: int(0, MAIL_MOVE_MAX), restore_id: nullable(id("mrs")), restore_until: nullable(int(0)),
+  }),
+  /** What may be picked per role (mail-folders.ts), the person's choice (a name, or null), whether the server itself marks one; `refused`: a set not kept, and why. */
+  "mail.folders": object({ request_id: moveRequest, account_id: id("mac"), options: object({ archive: list(folderName, MAIL_FOLDERS_MAX), trash: list(folderName, MAIL_FOLDERS_MAX) }), archive: nullable(folderName), trash: nullable(folderName), marked: object({ archive: bool(), trash: bool() }), refused: nullable(oneOf(MAIL_FOLDERS_REFUSALS)) }),
+  "mail.restored": object({ request_id: moveRequest, restore_id: id("mrs"), thread_id: nullable(id("mth")), outcome: oneOf(MAIL_MOVE_OUTCOMES), code: nullable(oneOf(MAIL_MOVE_CLASSES)), moved: int(0, MAIL_MOVE_MAX) }),
+}         ;
+
+/** The rules between a move event's fields. → null, or what is wrong. */
+export function mailMoveEventRule(type        , value         )                {
+  if (type === "mail.caps") {
+    const c = value                                                                                                                          ;
+    if (new Set(c.accounts.map((a) => a.account_id)).size !== c.accounts.length) return "accounts: one row each";
+    if (c.accounts.some((a) => a.undo && !a.archive && !a.trash)) return "undo: only beside an act";
+    if (c.accounts.some((a) => !a.archive && !a.trash && a.limit === null)) return "limit: says why a mailbox offers neither act";
+  }
+  if (type === "mail.folders") {
+    const f = value                                                                                                                       ;
+    if (new Set(f.options.archive).size !== f.options.archive.length || new Set(f.options.trash).size !== f.options.trash.length) return "options: each once";
+    if ([...f.options.archive, ...f.options.trash].some((x) => x.toUpperCase() === "INBOX")) return "options: never INBOX";
+    if (f.archive !== null && f.archive === f.trash) return "archive and trash: never the same folder";
+    if ([f.archive, f.trash].some((x) => x !== null && x.toUpperCase() === "INBOX")) return "archive and trash: never INBOX";
+  }
+  if (type === "mail.moved" || type === "mail.restored") {
+    const r = value                                                                              ;
+    if ((r.outcome === "done") !== (r.code === null)) return "code: exactly when the act was not done";
+    if (r.outcome !== "done" && r.moved !== 0) return "moved: none unless done";
+    if (type === "mail.moved") {
+      if (r.restore_id !== null && (r.outcome !== "done" || r.moved === 0)) return "restore_id: only for a done move that moved something";
+      if ((r.restore_id === null) !== (r.restore_until === null)) return "restore_until: exactly with a restore_id";
+    }
+  }
+  return null;
+}
 
 // ---- packages/remote-protocol/src/mail.ts
 /**
@@ -3283,6 +3485,7 @@ export const MAIL_COMMAND_SPECS = {
     account_id: optional(nullable(id("mac"))), enabled: bool(), remove: optional(bool()),
   }),
   ...MAIL_COMPOSE_COMMAND_SPECS, ...MAIL_INSTRUCTIONS_COMMAND_SPECS, // instructions.* (mail-instructions.ts, 2026-11-25)
+  ...MAIL_MOVE_COMMAND_SPECS, // mail.caps.get, mail.move, mail.restore (mail-move.ts, CLI 0.11.28)
 }         ;
 
 export const MAIL_COMMAND_TYPES = Object.keys(MAIL_COMMAND_SPECS)                              ;
@@ -3291,7 +3494,7 @@ const MAIL_MINUTE = 60_000;
 export const MAIL_COMMAND_TTL_MS                                            = {
   "mail.accounts.get": 2 * MAIL_MINUTE, "mail.account.add": 10 * MAIL_MINUTE, "mail.account.remove": 10 * MAIL_MINUTE, "mail.list.get": 2 * MAIL_MINUTE,
   "mail.thread.get": 2 * MAIL_MINUTE, "mail.flag": 2 * MAIL_MINUTE, "mail.draft.request": 10 * MAIL_MINUTE, "mail.draft.edit": 5 * MAIL_MINUTE,
-  "mail.decline": 5 * MAIL_MINUTE, "mail.send": 2 * MAIL_MINUTE, "mail.send.undo": 1 * MAIL_MINUTE, "personal.templates.get": 2 * MAIL_MINUTE, "personal.template.set": 10 * MAIL_MINUTE, ...MAIL_COMPOSE_TTL_MS, ...MAIL_INSTRUCTIONS_TTL_MS,
+  "mail.decline": 5 * MAIL_MINUTE, "mail.send": 2 * MAIL_MINUTE, "mail.send.undo": 1 * MAIL_MINUTE, "personal.templates.get": 2 * MAIL_MINUTE, "personal.template.set": 10 * MAIL_MINUTE, ...MAIL_COMPOSE_TTL_MS, ...MAIL_INSTRUCTIONS_TTL_MS, ...MAIL_MOVE_TTL_MS,
 };
 
 export const MAIL_TEMPLATE_SPEC = object({
@@ -3359,7 +3562,7 @@ export const MAIL_EVENT_SPECS = {
   "mail.send.undone": object({ request_id: mailRequest, draft_id: id("mdr") }),
   "personal.templates": object({ request_id: mailRequest, templates: list(MAIL_TEMPLATE_SPEC, MAIL_TEMPLATES_MAX) }),
   /** `request_id` null: a template's own run on new mail (its last_run_at and last_result), pushed to every phone. */
-  ...MAIL_COMPOSE_EVENT_SPECS, ...MAIL_INSTRUCTIONS_EVENT_SPECS,
+  ...MAIL_COMPOSE_EVENT_SPECS, ...MAIL_INSTRUCTIONS_EVENT_SPECS, ...MAIL_MOVE_EVENT_SPECS,
   "personal.template": object({ request_id: nullable(mailRequest), template: MAIL_TEMPLATE_SPEC, test_draft_id: nullable(id("mdr")) }),
 }         ;
 
@@ -3414,7 +3617,7 @@ export function mailCommandRule(type        , value         )                {
 
 /** The rules between a mail event's fields, after the schema. → null, or what is wrong. */
 export function mailEventRule(type        , value         )                {
-  { const bad = instructionsEventRule(type, value); if (bad) return bad; }
+  { const bad = instructionsEventRule(type, value) ?? mailMoveEventRule(type, value); if (bad) return bad; }
   if (type === "mail.thread") {
     const t = value                                                   ;
     if (new Set(t.messages.map((m) => m.message_id)).size !== t.messages.length) return "messages: an id twice";
@@ -6074,9 +6277,9 @@ export const requestTimeValid = (iat         , nowMs        )          =>
  *   KEK       HKDF-SHA256(P ‖ S, salt = device_id, info = "worktrust-app-pin/kek/v1"): seals the vault's wrapping key; S is
  *             the half only the server keeps (sealed under the app's own secret) and releases after a right proof
  *
- * And the two signed requests: enrolling is signed by the phone's BOUND remote key (only an open vault holds it), a
- * release by the door key that enrollment named (kept in the keychain beside the box, so it binds the request to this
- * install). Domain-separated like every other request (issuer-requests.ts), so neither opens anything else.
+ * And the three signed requests: enrolling and retiring are signed by the phone's BOUND remote key (only an open vault
+ * holds it), a release by the door key that enrollment named (kept in the keychain beside the box, so it binds the request
+ * to this install). Domain-separated like every other request (issuer-requests.ts), so neither opens anything else.
  */
 
 const toHex = (bytes            )         => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -6101,6 +6304,7 @@ export const appPinDoorPublic = (seed            )         => toBase64Url(ed2551
 
 const ENROLL = utf8Encode("worktrust-app-pin/v1/enroll\n");
 const RELEASE = utf8Encode("worktrust-app-pin/v1/release\n");
+const RETIRE = utf8Encode("worktrust-app-pin/v1/retire\n");
 
 /** Signed by the phone's bound remote Ed25519 key: the new verifier, door key and half, now. */
 export const appPinEnrollBytes = (b                                                                                      )             =>
@@ -6109,6 +6313,10 @@ export const appPinEnrollBytes = (b                                             
 /** Signed by the enrolled door key: this proof for this challenge on this phone. */
 export const appPinReleaseBytes = (b                                                         )             =>
   concatBytes(RELEASE, canonicalBytes({ challenge: b.challenge, device_id: b.device_id, proof: b.proof }));
+
+/** Signed by the phone's bound remote Ed25519 key, as enrolling is: this phone's app PIN road ends now (N6, 2026-11-29). */
+export const appPinRetireBytes = (b                                    )             =>
+  concatBytes(RETIRE, canonicalBytes({ device_id: b.device_id, iat: b.iat }));
 
 // ---- packages/remote-protocol/src/gateway.ts
 /**

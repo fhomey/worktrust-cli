@@ -2,6 +2,32 @@
 
 The WorkTrust CLI, newest first. What the tool is and how to use it: [README.md](README.md).
 
+## 0.11.28: archive and trash mail from your phone
+
+**Archive and Trash for the mailboxes on this computer.** The WorkTrust app can now archive a mail thread or move it to Trash
+in a mailbox this computer reads, and undo it. This computer first tells your phone what each mailbox can do, measured on the
+mailbox itself: an IMAP server's own Archive and Trash folders (the folders it marks as such; Gmail's All Mail is its archive),
+whether it can move one message, and whether a move can be taken back. A mailbox whose server marks no Archive folder does
+not offer Archive: the CLI never guesses a folder by its name. Only the thread's messages in the inbox move; copies in Sent
+stay. Where the server cannot move a single message it copies it and removes exactly that message, never every deleted
+message of the folder; a server that can do neither offers neither. If the inbox changed since your phone's list (a new
+UIDVALIDITY), nothing moves and your phone says so. Outlook moves to its own Archive and Deleted Items folders. Undo puts the
+messages back where they came from, once, within 24 hours. Your phone sees only the result (done, not found, not possible,
+or failed with a reason); this computer logs ids and counts, never an address or a subject. Older versions of the app never
+ask; the app shows neither act for a computer on an older CLI and says to update it.
+
+**Your own Archive and Trash folders.** When a mail server marks no Archive or Trash folder, you can pick each once from the
+server's own folders in the app (Email accounts). The choice stays with that mailbox on this computer; a folder the server
+marks still wins; the inbox, a folder the server does not have, or the same folder for both is refused. If the chosen folder
+disappears later, the app says so and offers that act no more until you choose again.
+
+**Linking a computer waits at a pace its door allows.** After a new phone links, this computer asks WorkTrust for the phone's
+confirmation no faster than the door answers, so the wait no longer meets "too many requests"; one refusal costs at most one
+interval.
+
+**A browser that closes itself no longer ends the service.** When the browser of a live preview went away on its own, the
+service of this computer could stop with it. It now notices and goes on.
+
 ## 0.11.27: link a computer without a screen, see your desk sessions working, send files into them, and start a session with Siri
 
 **Link a computer without a screen.** On a server over SSH, a virtual machine or a Mac without a display, `npx worktrust remote

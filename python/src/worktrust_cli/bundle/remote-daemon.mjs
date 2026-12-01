@@ -285,14 +285,14 @@ export function createDaemonCore(o) {
     const input = { command_id: envelope.command_id, idempotency_key: envelope.idempotency_key, sender_device_id: envelope.sender_device_id, digest: P.envelopeDigest(envelope) };
     const found = o.journal.find(input);
     if (found === "conflict") return resealed(channel, envelope, input);
-    if (found !== "unknown") return resendReceipts(found.duplicate);
+    if (found !== "unknown") { resendReceipts(found.duplicate); return o.mail?.resend?.(envelope.command_id, envelope.sender_device_id); } // a move's or a restore's own receipt again (CLI 0.11.28): its Undo must not be lost
     const opened = P.openCommand(channel, envelope, o.now());
     // A payload refused AFTER the signature and the seal verified names its (authenticated) type, never a byte of the payload (0.11.15).
     if (!opened.ok && opened.code !== "expired") return o.log("command_dropped", { code: opened.code, command_id: envelope.command_id, ...(opened.code === "payload" ? { type: envelope.type } : {}) });
     if (opened.ok) { channels.set(channel.channel_id, opened.value.channel); persist(); voice.claim(envelope); }
     const sid = (opened.ok && opened.value.payload?.desk_ref) || voice.isVoice(envelope.sender_device_id) ? null : envelope.session_id; // a prompt into a desk session, or anything from a voice key: device receipts, no session made
     const admitted = o.journal.admit(input, { type: envelope.type, session_id: sid, now: o.now() });
-    if (admitted.verdict !== "new") return resendReceipts(admitted.entry);
+    if (admitted.verdict !== "new") { resendReceipts(admitted.entry); return o.mail?.resend?.(envelope.command_id, envelope.sender_device_id); }
     emit(sid, "command.device_received", {}, envelope.command_id);
     if (!opened.ok) return reject(envelope, "expired"); // authentic (the signature verified first) but late
     const outcome = await dispatch(opened.value.envelope, opened.value.payload); o.counts?.note(envelope.sender_device_id, outcome === "taken" ? envelope.type : null); // 0.11.22: counts only, in memory (remote-store.mjs createDeviceCounts)

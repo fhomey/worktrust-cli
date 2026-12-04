@@ -26,7 +26,7 @@
  *     returns ONE honest line: { ok, line }, ok false only when the service does not run the new release.
  *   - Windows has no service (remote-service.mjs): nothing here runs there.
  */
-import { readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 import { writePrivateFile } from "./package-integrity.mjs";
@@ -133,6 +133,7 @@ export async function serviceOnRelease({ program, version, platform = process.pl
   if (alwaysDaemon(platform)) return { ok: true, line: ALWAYS_UPDATE_LINE }; // CLI 0.11.27: a system daemon moves only with root (remote-always.mjs); never a LaunchAgent beside it
   let installed = installedProgram({ platform, home });
   if (!installed || !switchedOn(home)) return null; // never created here, and never started when switched off
+  if (existsSync(remoteFile(home, "link-ended.json"))) return { ok: true, line: "Remote Agent is stopped: this computer's link ended. npx worktrust remote app links it again." }; // 0.11.29 (remote-link.mjs): nothing to wait for
   const on = (unit) => entryOf(unit.program) === entryOf(program);
   if (on(installed) && (direct || anyDaemon(home)?.version === version)) return null;
   const finish = async (done) => verdict(done, done.why ? {} : await settle({ version, home, clock, sleep, waitMs: done.failed ? 0 : settleMs }), version); // nothing to wait for after a refused load

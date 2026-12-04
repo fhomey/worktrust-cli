@@ -12,6 +12,9 @@
  *             too; sysctl reads them in one call without sudo, where `memory_pressure` runs a slower test of its own)
  *           /usr/sbin/ioreg -r -d 1 -cIOAccelerator    ("Device Utilization %" of the Apple GPU; null when absent)
  *           /bin/ps -axo rss=,comm=                    (resident memory and the program, never `args` or `command`)
+ *           /usr/sbin/sysctl hw.perflevelN.name hw.perflevelN.logicalcpu    (CLI 0.11.29: the cores by the kernel's own kinds,
+ *             read until it answers once: a computer's cores do not change; an Intel Mac names none)
+ *   every   statfs of the system root (CLI 0.11.29): total and free MB; never a disk's name, a mount list or a serial number
  *   Linux   /proc/meminfo, /proc/pressure/memory (when the kernel has PSI), /proc/loadavg, and ps -eo rss=,comm=
  *   Windows free memory (os.freemem) and the load from the CPU times between two samples; nothing is run
  * A program is named by its BASENAME only (a path is cut to its last part), summed over its processes; a name the
@@ -19,7 +22,9 @@
  */
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { statfs as fsStatfs } from "node:fs/promises";
 import os from "node:os";
+import { parse } from "node:path";
 import * as P from "./remote-protocol.mjs";
 import { readJson, writeJson } from "./remote-store.mjs";
 
@@ -28,6 +33,7 @@ const SAFE_ENV = { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", LC_ALL: "C" };
 /** Every command this module may run, whole. check-remote-cli rule H reads this list: no `args`, no `command`. */
 export const HEALTH_COMMANDS = Object.freeze({
   sysctl: Object.freeze(["/usr/sbin/sysctl", Object.freeze(["kern.memorystatus_vm_pressure_level", "kern.memorystatus_level", "vm.swapusage", "hw.memsize"])]),
+  cores: Object.freeze(["/usr/sbin/sysctl", Object.freeze(["hw.perflevel0.name", "hw.perflevel0.logicalcpu", "hw.perflevel1.name", "hw.perflevel1.logicalcpu", "hw.perflevel2.name", "hw.perflevel2.logicalcpu"])]),
   ioreg: Object.freeze(["/usr/sbin/ioreg", Object.freeze(["-r", "-d", "1", "-cIOAccelerator"])]),
   psMac: Object.freeze(["/bin/ps", Object.freeze(["-axo", "rss=,comm="])]),
   psLinux: Object.freeze(["ps", Object.freeze(["-eo", "rss=,comm="])]),
@@ -59,6 +65,35 @@ export function parseMacSysctl(text) {
   if (out.memory_total_mb !== null && value("kern.memorystatus_level") !== null && level >= 0 && level <= 100) out.memory_free_mb = int((out.memory_total_mb * level) / 100);
   out.swap_used_mb = parseSwapUsage(value("vm.swapusage"));
   return out;
+}
+
+/**
+ * The cores by kind, as the macOS kernel names its performance levels (hw.perflevelN, highest first). null when a level has a
+ * name the protocol does not know, a name twice, no count, or the levels do not add up to `cores`: never a guess.
+ */
+export function parseCoreKinds(text, cores) {
+  if (typeof text !== "string" || !cores) return null;
+  const out = [];
+  for (let n = 0; n < 3; n += 1) {
+    const value = (key) => text.match(new RegExp(`^hw\\.perflevel${n}\\.${key}:\\s*(.+)$`, "m"))?.[1]?.trim() ?? null;
+    const name = value("name"), count = Number(value("logicalcpu"));
+    if (name === null) break;
+    const kind = P.CORE_KINDS.find((k) => k === name.toLowerCase());
+    if (!kind || out.some((o) => o.kind === kind) || !Number.isInteger(count) || count < 1) return null;
+    out.push({ kind, count });
+  }
+  return out.length > 0 && out.reduce((sum, k) => sum + k.count, 0) === cores ? out : null;
+}
+
+/** The system root's volume in MB, or null: a failed or too slow read, a volume of nothing. Two numbers leave, never the path. */
+export async function readDisk(statfs = fsStatfs, timeoutMs = 2000, platform = process.platform) {
+  let timer;
+  try {
+    const root = platform === process.platform ? parse(os.homedir()).root : platform === "win32" ? "C:\\" : "/";
+    const s = await Promise.race([statfs(root), new Promise((_, fail) => { timer = setTimeout(() => fail(new Error("slow")), timeoutMs); })]);
+    const total = int((s.blocks * s.bsize) / MB), free = int((s.bavail * s.bsize) / MB);
+    return total !== null && free !== null && total > 0 && free >= 0 ? { total, free: Math.min(free, total) } : null;
+  } catch { return null; } finally { clearTimeout(timer); }
 }
 
 /** "total = 10240.00M  used = 8911.38M  free = 1328.62M  (encrypted)" → 8911. */
@@ -124,7 +159,7 @@ export function swapGrowth(history, now, used) {
 
 /**
  * ONE SAMPLE. `o`: { platform, run(key) → text | null, read(path) → text | null, os: { totalmem, freemem, loadavg, cpus },
- * now, swapHistory[] (kept by the caller), lastCpu (kept by the caller) }. Returns the protocol's body and the CPU times for the next.
+ * now, swapHistory[] (kept by the caller), lastCpu, coreKinds (kept by the caller), statfs }. Returns the protocol's body and the CPU times for the next.
  */
 export async function sampleHealth(o) {
   const now = o.now();
@@ -146,6 +181,11 @@ export async function sampleHealth(o) {
     const total = o.os.totalmem(), free = o.os.freemem();
     reading = { ...reading, memory_total_mb: total > 0 ? int(total / MB) : null, memory_free_mb: total > 0 && free >= 0 ? int(free / MB) : null };
   }
+  // The cores by kind and the storage (CLI 0.11.29): for a phone that asked only (remote-peers.mjs takes it out for the others).
+  // `coreKinds` kept by the caller: null not read yet, false read and none (an Intel Mac: never asked again), or the kinds.
+  const [kinds, disk] = await Promise.all([o.coreKinds ?? (o.platform === "darwin" ? o.run("cores").then((text) => (text === null ? null : parseCoreKinds(text, cores) ?? false)) : false), readDisk(o.statfs, 2000, o.platform)]);
+  const coreKinds = kinds;
+  const hardware = { core_kinds: kinds || null, disk_total_mb: disk?.total ?? null, disk_free_mb: disk?.free ?? null };
   // The load where no load average exists (Windows): the share of CPU time busy since the last sample, times the cores.
   const cpu = cpuTimes(o.os.cpus() ?? []);
   if (o.platform === "win32" && o.lastCpu && cpu.all > o.lastCpu.all && cores) load = ((cpu.busy - o.lastCpu.busy) / (cpu.all - o.lastCpu.all)) * cores;
@@ -153,22 +193,22 @@ export async function sampleHealth(o) {
   const swap_growth_mb = swapGrowth(o.swapHistory ?? [], now, reading.swap_used_mb);
   const judged = P.healthLevel({ ...reading, swap_growth_mb });
   const body = { sampled_at: now, level: judged.level, reasons: [...judged.reasons], ...reading, swap_growth_mb,
-    load_centi: load === null ? null : Math.min(100_000_000, int(load * 100)), cores, gpu_busy: gpu, top, refusing: judged.level === "red" };
-  return { body, cpu };
+    load_centi: load === null ? null : Math.min(100_000_000, int(load * 100)), cores, gpu_busy: gpu, top, refusing: judged.level === "red", hardware };
+  return { body, cpu, coreKinds };
 }
 
 /**
  * The daemon's sampler: every HEALTH_SAMPLE_MS, one sample, never two at once. `onSample(body)` sends and keeps it.
  * Readers are parameters so tests stub them with recorded output.
  */
-export function createHealthMonitor({ onSample, platform = process.platform, run = runFixed, read = (p) => { try { return readFileSync(p, "utf8"); } catch { return null; } }, osInfo = os, now = Date.now, log = () => {}, intervalMs = P.HEALTH_SAMPLE_MS } = {}) {
-  let swapHistory = [], lastCpu = null, latest = null, busy = false, timer = null;
+export function createHealthMonitor({ onSample, platform = process.platform, run = runFixed, read = (p) => { try { return readFileSync(p, "utf8"); } catch { return null; } }, osInfo = os, statfs = fsStatfs, now = Date.now, log = () => {}, intervalMs = P.HEALTH_SAMPLE_MS } = {}) {
+  let swapHistory = [], lastCpu = null, coreKinds = null, latest = null, busy = false, timer = null;
   const tick = async () => {
     if (busy) return;
     busy = true;
     try {
-      const { body, cpu } = await sampleHealth({ platform, run, read, os: osInfo, now, swapHistory, lastCpu });
-      lastCpu = cpu;
+      const { body, cpu, coreKinds: kinds } = await sampleHealth({ platform, run, read, os: osInfo, now, swapHistory, lastCpu, coreKinds, statfs });
+      lastCpu = cpu; coreKinds = kinds;
       swapHistory = [...swapHistory.filter((h) => h.at > body.sampled_at - P.SWAP_GROWTH_WINDOW_MS * 2), { at: body.sampled_at, used: body.swap_used_mb }];
       const checked = P.validateEventBody("device.health", body);
       if (!checked.ok) { log("health_refused", { code: checked.code }); return; }

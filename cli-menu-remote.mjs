@@ -200,9 +200,10 @@ export function approval() { try { return Boolean(loadIdentity()); } catch { ret
 /**
  * Remote Agent's rows (owner, 2026-11-14: "first the approve, and once that succeeded you go on to the other steps"). Pure:
  * `approved` is approval()'s answer, `act` what each row does. NOT APPROVED: the approval is first and chosen, and what
- * cannot work before it cannot be chosen. By the code: `remote pair` and adding a project or a root refuse without this
- * computer's remote keys (remote-cli.mjs needPaired, remote-settings.mjs applyRules), and no phone can be linked, so there
- * is no connection to list and nothing to pause. Modes is a local setting and Status only reads: both stay.
+ * cannot work before it cannot be chosen. By the code: adding a project or a root refuses without this computer's remote keys
+ * (remote-cli.mjs needPaired, remote-settings.mjs applyRules), and no phone can be linked, so there is no connection to list and
+ * nothing to pause. Link a phone CAN be chosen (0.11.29; owner, 2026-12-02): `remote pair` asks to turn Remote Agent on, in the
+ * same terminal. Modes is a local setting and Status only reads: both stay.
  * APPROVED: Link a phone first, and approving again stays (new keys). NOT KNOWN: every row can be chosen and the title says so.
  *
  * PART OF PREMIUM (owner, 2026-11-14; docs/remote-agents/ISSUER.md §12): when WorkTrust itself answered `premium_required`
@@ -224,7 +225,7 @@ export function remoteItems(approved, paused, act = {}, access = null) {
   ];
   const wait = approved === false ? { disabled: true, quiet: "Approve this computer first.", note: { text: "not yet", tone: "dim" } } : {};
   const approve = { approve: true, label: approved ? "Approved ✓ · approve again ›" : "Approve this computer ›", hint: approved ? "npx worktrust remote app --repair" : "npx worktrust remote app | web", info: approved ? "Approve again: new keys, and linked phones link again." : "Needed once: your account allows steering this computer.", run: act.approve };
-  const link = { label: "Link a phone (QR here)", hint: "npx worktrust remote pair", info: "Shows a QR that links a phone to this computer.", run: act.link, ...wait };
+  const link = { label: "Link a phone (QR here)", hint: "npx worktrust remote pair", info: approved === false ? "Asks to turn Remote Agent on first, then links a phone." : "Shows a QR that links a phone to this computer.", run: act.link }; // 0.11.29: never closed, `remote pair` asks (remote-keyboard.mjs turnOnFirst)
   return [
     ...(approved ? [link, approve] : [approve, link]),
     { label: "Projects ›", hint: "npx worktrust remote projects", info: "Folders a phone may steer an agent in.", run: act.projects, ...wait },

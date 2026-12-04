@@ -46,10 +46,15 @@ export const COMPUTER_ID = /^[A-Za-z0-9_-]{43}$/;
 export const WAITING_FOR_PHONE = "  Waiting for confirmation on your phone.";
 export const CONFIRMATION_EXPIRED = "The confirmation on your phone expired. Run `npx worktrust remote app` again.";
 
-async function post(origin, path, body) {
-  const response = await fetch(`${origin}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
+export async function post(origin, path, body, { timeoutMs = 20_000, signal = null } = {}) {
+  const limit = AbortSignal.timeout(timeoutMs);
+  const response = await fetch(`${origin}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: signal ? AbortSignal.any([limit, signal]) : limit });
   return { status: response.status, json: await response.json().catch(() => ({})) };
 }
+
+/** HEARD, NOT POLLED (CLI 0.11.29; ISSUER.md §3b): the issuer holds a "not yet" up to WAIT_S seconds and answers the moment it changes (`waited`); one that does not know `wait`, or holds none now, answers at once: polled on as before. */
+export const WAIT_S = 20;
+const HELD = { timeoutMs: (WAIT_S + 10) * 1000 }, held = (reply) => Number.isSafeInteger(reply?.json?.waited) && reply.json.waited > 0;
 
 /**
  * ONE SCAN (CLI 0.11.10, owner 2026-11-14: "once you have done that, do you still have to pair? Otherwise you go through the
@@ -131,7 +136,9 @@ export async function pairComputer({ origin, secret, publicKeys, host, os, devic
   const verifier = randomBytes(32).toString("base64url");
   const named = typeof computerId === "string" && COMPUTER_ID.test(computerId) ? { computer_id: computerId } : {};
   let pairingCode = null, waitingSaid = false;
-  const tokenAsk = (extra = {}) => post(origin, "/api/remote/token", { device_code: pairingCode, ...extra, code_verifier: verifier, ...named });
+  // Only a phone's (or a typed code's) approval is collected by this poll, so only those roads ask it held; aborted when this ends.
+  const gone = new AbortController();
+  const tokenAsk = (extra = {}, hold = device || road === "app") => post(origin, "/api/remote/token", { device_code: pairingCode, ...extra, code_verifier: verifier, ...named, ...(hold ? { wait: WAIT_S } : {}) }, hold ? { ...HELD, signal: gone.signal } : {});
   /** A token answer that names the phone's confirmation (CLI 0.11.23): said once, then polled on; its expiry ends the pairing. */
   const confirming = (reply) => {
     const error = reply?.json?.error;
@@ -190,32 +197,36 @@ export async function pairComputer({ origin, secret, publicKeys, host, os, devic
       let code = null;
       void answer.then((c) => { code = c; });
       bar = countdown?.({ expiresAt: until, windowMs: until - asked }) ?? null;
-      let wait = Math.max(1, interval) * 1000;
+      let wait = Math.max(1, interval) * 1000, pause = wait;
       while (!code && !exchanged && now() < until) {
-        await Promise.race([answer, new Promise((resolve) => setTimeout(resolve, wait))]);
+        await Promise.race([answer, new Promise((resolve) => setTimeout(resolve, pause))]);
         if (code) break;
-        const reply = await tokenAsk().catch(() => null);
+        // The browser's code may arrive while a held poll is open: it is heard at once (that poll can only answer "not yet").
+        const reply = await Promise.race([answer.then(() => null), tokenAsk().catch(() => null)]);
+        if (code) break;
+        pause = held(reply) ? 0 : wait; // held by the issuer: ask again at once; else the cadence
         if (reply?.status === 200) exchanged = reply;
         else if (confirming(reply)) continue;
-        else if (reply?.json?.error === "slow_down") wait += 2000;
+        else if (reply?.json?.error === "slow_down") pause = wait += 2000;
         else if (reply?.json?.error === "access_denied") { settle(`Denied ${road === "app" ? "on your phone" : "in the browser"}. Nothing was changed.`); throw new PairingDenied("pairing ended (access_denied)"); }
         else if (reply?.json?.error === "expired_token") { settle("This request expired."); throw new PairingExpired("pairing ended (expired_token)"); }
         // authorization_pending, or invalid_grant from an issuer before 2026-11-12 (no codeless loopback poll): wait on.
       }
       if (!exchanged && !code) { settle("This request expired."); throw new PairingExpired("no approval arrived in time"); }
       settle(code || road !== "app" ? "✓ Approved in the browser" : "✓ Approved on your phone");
-      if (!exchanged) exchanged = await tokenAsk({ code });
+      if (!exchanged) exchanged = await tokenAsk({ code }, false);
       if (exchanged?.json?.error === "pending_expired") confirming(exchanged); // a code's exchange is one ask: nothing to wait on, only the expiry to name
     } else {
       say(`  On any device open ${verification_uri} and type the code.`);
       bar = countdown?.({ expiresAt: until, windowMs: until - asked }) ?? null;
-      let wait = interval * 1000;
+      let wait = interval * 1000, pause = wait;
       while (now() < until) {
-        await new Promise((resolve) => setTimeout(resolve, wait));
+        await new Promise((resolve) => setTimeout(resolve, pause));
         const reply = await tokenAsk().catch(() => null);
+        pause = held(reply) ? 0 : wait;
         if (reply?.status === 200) { exchanged = reply; settle("✓ Approved"); break; }
         if (confirming(reply)) continue;
-        if (reply?.json?.error === "slow_down") wait += 2000;
+        if (reply?.json?.error === "slow_down") pause = wait += 2000;
         else if (reply?.json?.error === "access_denied") { settle("Denied. Nothing was changed."); throw new PairingDenied("pairing ended (access_denied)"); }
         else if (reply?.json?.error === "expired_token") { settle("This request expired."); throw new PairingExpired("pairing ended (expired_token)"); }
         else if (reply?.json?.error && reply.json.error !== "authorization_pending") { settle(); throw new PairingRefused(`pairing ended (${reply.json.error})`); }
@@ -230,7 +241,7 @@ export async function pairComputer({ origin, secret, publicKeys, host, os, devic
     // HELD FOR THE PHONE (CLI 0.11.23): the binding is issued, the computer waits until the person confirms it on the phone.
     const pending = exchanged.json.confirmation === "phone" || exchanged.json.status === "pending_confirmation";
     return { binding: exchanged.json.binding, device_id: verified.value.device_id, sub: verified.value.sub, exp: verified.value.exp, account: typeof exchanged.json.account === "string" ? exchanged.json.account.slice(0, 120) : null, pending };
-  } finally { settle(); server?.close(); }
+  } finally { gone.abort(); settle(); server?.close(); }
 }
 
 /** A fresh binding for the same keys before the old one ends (POST /api/remote/renew). Null when the issuer has none. */
@@ -250,10 +261,10 @@ export async function requestAssertion({ origin, deviceId, secret, now = Date.no
   const reply = await assertionReply({ origin, deviceId, secret, now, random });
   return reply?.status === 200 && typeof reply.json.assertion === "string" && reply.json.assertion.length <= 4096 ? reply.json.assertion : null;
 }
-/** The issuer's whole answer to an assertion request, or null when it is unreachable. */
-async function assertionReply({ origin, deviceId, secret, now = Date.now, random = (n) => new Uint8Array(randomBytes(n)) }) {
+/** The issuer's whole answer to an assertion request, or null when it is unreachable. `wait`: held while the computer waits for the phone (never signed: it decides nothing). */
+export async function assertionReply({ origin, deviceId, secret, now = Date.now, random = (n) => new Uint8Array(randomBytes(n)), wait = 0, timeoutMs = 20_000, signal = null }) {
   const body = { device_id: deviceId, iat: now(), nonce: P.toBase64Url(random(32)) };
-  return post(origin, "/api/remote/assertion", { ...body, signature: P.toBase64Url(P.ed25519Sign(P.assertionRequestBytes(body), secret.ed25519)) }).catch(() => null);
+  return post(origin, "/api/remote/assertion", { ...body, signature: P.toBase64Url(P.ed25519Sign(P.assertionRequestBytes(body), secret.ed25519)), ...(wait ? { wait } : {}) }, { ...(wait ? HELD : { timeoutMs }), signal }).catch(() => null);
 }
 
 /**
@@ -273,17 +284,21 @@ export const CONFIRM_WAIT_MS = 10 * 60_000;
  * and answers `confirmed`, `expired`, `refused`, `waiting` (this terminal's ten minutes passed; the service keeps asking), or
  * another refusal's own word. Says the waiting line once. An assertion it is handed is not kept: the service asks its own.
  */
-export async function awaitConfirmation({ origin, deviceId, secret, say, now = Date.now, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), every = CONFIRM_POLL_MS, waitMs = CONFIRM_WAIT_MS, random }) {
+export async function awaitConfirmation({ origin, deviceId, secret, say, now = Date.now, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), every = CONFIRM_POLL_MS, waitMs = CONFIRM_WAIT_MS, random, signal = null, onPending = () => {} }) {
   say(WAITING_FOR_PHONE);
   const until = now() + waitMs;
-  while (now() < until) {
-    const reply = await assertionReply({ origin, deviceId, secret, now, ...(random ? { random } : {}) });
+  while (now() < until && !signal?.aborted) {
+    const asked = now();
+    const reply = await assertionReply({ origin, deviceId, secret, now, wait: WAIT_S, signal, ...(random ? { random } : {}) });
     if (reply?.status === 200 && typeof reply.json?.assertion === "string") return "confirmed";
     const error = reply?.json?.error ?? null;
     if (error === "pending_expired") return "expired";
     if (error === "revoked") return "refused";
     // Still pending, paced, or the issuer not answering: wait on. Anything else is the issuer's own word, returned.
     if (error !== null && error !== "pending_confirmation" && error !== "rate_limited" && error !== "unavailable") return error;
+    if (error === "pending_confirmation" && Number.isSafeInteger(reply.json.confirm_by)) onPending(reply.json.confirm_by);
+    // Held by the issuer (0.11.29): asked again at once, and never more often than the cadence (a held one that ended early).
+    if (held(reply)) { await sleep(Math.max(0, every - (now() - asked))); continue; }
     // Refused for pace (another process of this device took the minute): one cadence, or less to the next minute window,
     // never three (boundary review 2026-12-01, P3-4: with the twelve-second cadence one 429 used to cost thirty-six seconds).
     await sleep(error === "rate_limited" ? Math.min(every, 60_000 - (now() % 60_000) + 250) : every);

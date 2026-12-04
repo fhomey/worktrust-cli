@@ -42,8 +42,7 @@ import { createInterface } from "node:readline/promises";
 import * as P from "./remote-protocol.mjs";
 import { ensureRemoteDir, gatewayOf, isLoopbackGateway, issuerKeys, PRODUCTION_GATEWAY, loadIdentity, loadKeys, loadPhones, loadProjects, loadSettings, newKeys, random, readJson, removeFile, saveIdentity, saveKeys, savePhones, saveSettings, writeJson } from "./remote-store.mjs";
 import { canonicalProject } from "./remote-policy.mjs";
-import { CONFIRMATION_EXPIRED, IssuerMissing, PairingDenied, PairingExpired, PairingRefused, awaitConfirmation, compactForQr, oneScan, oneScanInvite, pairComputer } from "./remote-pairing.mjs";
-import { startCountdown, waitKey } from "./remote-countdown.mjs";
+import { SAID, endedLine, endedLink, linkComputer, settleLink } from "./remote-link.mjs"; // CLI 0.11.29: is the link alive, and the pairing itself
 import { accessCommand, askLine, connectionsCommand, disconnectCommand, linkedSummary, linkPhone, reachStep, removeOneCommand, removePhones, withName } from "./remote-connections.mjs";
 import { NOT_THIS_HOME, ownHome, removeService, servicePlatform } from "./remote-service.mjs"; import { handoverCommand, serviceFacts, serviceLines, startService } from "./remote-service-restart.mjs"; // 0.11.26: a bounded restart that says what is true
 import { terminalQr } from "./remote-qr.mjs"; import { behindPhones, statusLine as phoneAppLine } from "./remote-phone-app.mjs"; // CLI 0.11.27: a linked phone on an older build
@@ -58,6 +57,7 @@ import { deskReadOf, loadPreviewGrants, savePreviewGrants, loadDeskMarks, loadPi
 import { switchesAtLink, switchesOffLines } from "./remote-read-along.mjs"; import { codeGuard, headlessLines } from "./remote-headless.mjs"; import { alwaysCommand, alwaysLine, alwaysState } from "./remote-always.mjs"; import { deskSteerCommand, withdrawInboxes } from "./remote-desk-steer.mjs"; import { uninstallSteerMod } from "./remote-steer-mod.mjs"; import { voiceCommand, voiceLine } from "./remote-voice.mjs"; import { awakeCommand, awakeLines } from "./remote-awake.mjs"; import { ownCard } from "./remote-wake.mjs"; // CLI 0.11.25: Stay reachable and Wake-on-LAN (docs/remote-agents/WAKE.md)
 import { rootLabel } from "./remote-projects.mjs"; import { defaultRootCommand, offerDefaultRoot } from "./remote-default-root.mjs"; import { adminCommand, deskHistoryCommand, deskReadLine, keptReaders, readAlongCommand, allowedModes, applySettingsChange, askMacFolderAccess, folderCheck, modesCommand } from "./remote-settings.mjs"; import { webCommand } from "./remote-web.mjs";
 import { CONFIRM, confirmYes } from "./remote-keyboard.mjs"; import { linkSetup } from "./remote-setup.mjs"; // owner, 2026-11-24: every confirmation takes y / yes / n / no
+import { turnOnFirst } from "./remote-keyboard.mjs"; // CLI 0.11.29: a command refused because Remote Agent is off asks to turn it on
 
 const fingerprintOf = (keys) => P.deviceFingerprint(keys.public);
 /** A question only a person at this keyboard answers: a terminal, then y or yes (confirmYes); --yes, Enter, n and no are No. */
@@ -75,61 +75,40 @@ function needPaired(io) {
   return { keys, identity };
 }
 
+/** What turning Remote Agent on means, shown before its `Continue?`. */
+const CONSENT = ["", "  WorkTrust remote lets your phone steer the AI agents on this computer. It will:", "    - make a REMOTE key pair for this computer (not the measurement key), approved in WorkTrust with your second factor", "    - run a small service while you are logged in, holding one outbound connection; it opens no port", "    - let a phone steer agents only in folders you grant here, and approve only edits inside them, reviewed test,", "      build and lint commands, and messages shown whole; everything else is decided at this keyboard", "    - mark every session it steers, so remote work never counts as your AI Hours"];
+
 /** `remote app` | `remote web`: the two roads to approve this computer; each does all of what `remote enable` did. */
-async function approve(io, road) {
+async function approve(io, road, settled = null) {
   const settings = loadSettings();
   // THE GATEWAY (owner, 2026-11-14: on by default): --gateway, then WORKTRUST_REMOTE_GATEWAY, then this computer's saved choice,
   // then WorkTrust's (PRODUCTION_GATEWAY). Only a choice is saved; null keeps "the default" (remote-store.mjs gatewayOf).
   const chosen = io.flag("gateway") ?? process.env.WORKTRUST_REMOTE_GATEWAY ?? settings.gateway ?? null;
   const gateway = chosen ?? PRODUCTION_GATEWAY;
   if (gateway && !P.isGatewayOrigin(gateway)) io.fail("--gateway is an origin: wss://host[:port], or ws://127.0.0.1:<port> for the dev relay");
-  // A RESTART ASKS NOTHING (0.11.26, the owner's iMac): `--no-pair` on a computer paired and switched on agrees to nothing new.
-  const restart = io.has("no-pair") && !io.has("repair") && settings.enabled === true && Boolean(loadIdentity());
-  if (!restart) for (const line of ["", "  WorkTrust remote lets your phone steer the AI agents on this computer. It will:", "    - make a REMOTE key pair for this computer (not the measurement key), approved in WorkTrust with your second factor", "    - run a small service while you are logged in, holding one outbound connection; it opens no port", "    - let a phone steer agents only in folders you grant here, and approve only edits inside them, reviewed test,", "      build and lint commands, and messages shown whole; everything else is decided at this keyboard", "    - mark every session it steers, so remote work never counts as your AI Hours"]) io.say(line);
-  if (!restart && !(await io.ask("Continue?"))) return;
+  // CONSENT BEFORE ANYTHING (0.11.29; `settled`: `remote pair` looked at the link itself, which it does only where Remote Agent is on): what turns Remote Agent ON is agreed to here first, before the link is looked at or cleaned up.
+  const wasOn = settled === "fresh" || settings.enabled === true, consent = () => { for (const line of CONSENT) io.say(line); return io.ask("Continue?"); };
+  if (!wasOn && !(await consent())) return;
+  // THE SERVER FIRST (0.11.29, remote-link.mjs): a link it says ended is cleaned up here and made new, with no flag to type.
+  let identity = loadIdentity(), old = settled ?? (identity && !io.has("repair") ? await settleLink(io, { identity, keys: loadKeys() ?? io.fail("this computer's remote keys are missing: npx worktrust remote app --repair") }) : null);
+  if (old === "stop") return; if (old === "fresh") identity = null;
+  // A RESTART ASKS NOTHING (0.11.26, the owner's iMac): `--no-pair` on a computer paired and switched on agrees to nothing new; nor does a
+  // link made new where Remote Agent was on (it was agreed to, and its phone approves the new one). Off before: asked above.
+  const restart = wasOn && (old === "fresh" || (io.has("no-pair") && !io.has("repair") && Boolean(identity)));
+  if (wasOn && !restart && !(await consent())) return;
   ensureRemoteDir();
-  let identity = loadIdentity(), ready = null, waitingForPhone = false;
+  let ready = null, waitingForPhone = ["waiting", "unreachable", "kept"].includes(old);
   if (!identity || io.has("repair")) {
-    const keys = newKeys();
-    const pub = P.publicKeysOf(P.importSecretKeys(keys));
-    try {
-      // The request's own clock under the QR or link (remote-countdown.mjs); after an expiry, Enter asks again with a new one.
-      let paired = null, once = null;
-      while (!paired) {
-        // ONE SCAN (0.11.10, remote-pairing.mjs): the app's road carries the pairing secret in the QR's fragment; a new one per QR.
-        // --no-pair links no phone, so it carries no pairing secret and writes no invite (review 2026-11-14, P3-6).
-        once = road === "app" && !io.has("device") && !io.has("no-pair") ? oneScan({ gateway, publicKeys: pub, nowMs: Date.now(), random }) : null;
-        try {
-          paired = await pairComputer({ origin: io.origin, secret: P.importSecretKeys(keys), publicKeys: pub, host: hostname(), os: io.os, device: io.has("device"), road, once, showLink: io.has("show-link"), showQr: (link) => io.say(terminalQr(compactForQr(link), { color: Boolean(process.stdout.isTTY) && !process.env.NO_COLOR })), issuerKeys: issuerKeys(gateway), say: io.say, openBrowser: io.openBrowser, countdown: (w) => startCountdown(w), computerId: io.computerId?.() ?? null });
-        } catch (error) {
-          if (error instanceof PairingDenied) return;
-          if (!(error instanceof PairingExpired) || !process.stdin.isTTY) throw error;
-          io.say(`  Press Enter for a new ${road === "app" ? "QR code" : "approval page"}, or q to quit.`);
-          if ((await waitKey()) !== "enter") return;
-        }
-      }
-      saveKeys(keys);
-      identity = { v: 1, device_id: paired.device_id, binding: paired.binding, sub: paired.sub, origin: io.origin, paired_at: Date.now() };
-      saveIdentity(identity);
-      // The daemon confirms the phone that proves this QR's secret; read per hello, so it is there before the service starts.
-      if (once && once.e * 1000 > Date.now()) writeJson("invite.json", (ready = oneScanInvite(once, paired.device_id, P.generatePairingCode(random), Date.now())));
-      io.say(`  ✓ Paired${paired.account ? ` for ${paired.account}` : ""}. This computer's remote key: ${P.deviceFingerprint(pub)}`);
-      // A NEW COMPUTER WAITS FOR THE PHONE (CLI 0.11.23; ISSUER.md §11): until it is confirmed there, no assertion and no renewal.
-      const outcome = paired.pending ? await awaitConfirmation({ origin: io.origin, deviceId: paired.device_id, secret: P.importSecretKeys(keys), say: io.say }) : null;
-      if (outcome === "expired" || outcome === "refused") { for (const f of ["identity.json", "remote-keys.json", "invite.json"]) removeFile(f); return void io.say(outcome === "expired" ? `  ${CONFIRMATION_EXPIRED}` : "  Not confirmed: your phone said this is not your computer, so it is not connected. Run `npx worktrust remote app` again if it is."); }
-      if (outcome === "confirmed") io.say("  ✓ Confirmed on your phone.");
-      else if (outcome !== null) { io.say(`  Not confirmed yet${outcome === "waiting" ? "" : ` (${outcome})`}. This computer connects once you confirm it on your phone (within 24 hours of pairing).`); waitingForPhone = true; }
-    } catch (error) {
-      if (error instanceof IssuerMissing || error instanceof PairingRefused) io.fail(error.message);
-      throw error;
-    }
-  } else io.say(`  Already paired (${identity.device_id}); --repair pairs again with new keys.`);
-  saveSettings({ ...settings, enabled: true, paused: null, gateway: chosen, agent_path: process.env.PATH ?? null });
+    const made = await linkComputer(io, { road, gateway, dropGrants }); // another account is given nothing of the earlier one's // remote-link.mjs: the request, the approval, the phone's confirmation; nothing on disk before it
+    if (!made) return;
+    identity = made.identity; ready = made.ready; waitingForPhone = made.waiting;
+  } else if (old === "alive") io.say(`  Already paired (${identity.device_id}); --repair pairs again with new keys.`);
+  saveSettings({ ...loadSettings(), enabled: true, paused: null, gateway: chosen, agent_path: process.env.PATH ?? null });
   if (loadProjects().length === 0 && loadRoots().length === 0) io.say("  No folder is granted yet: npx worktrust remote roots add <folder> (or the menu: npx worktrust › Remote Agent › Roots)");
   if (servicePlatform() === "foreground") { io.say("  ✓ This computer is connected to Remote Agent."); io.say("  Windows: there is no service; run `npx worktrust remote run` and keep that terminal open."); return; }
   const service = await startService(io, await io.prepare(), { connect: !waitingForPhone }); // bounded: launchd's job taken, then the daemon's word (remote-service-restart.mjs)
   for (const line of service.lines) io.say(line); if (!service.ok) process.exitCode = 1;
-  if (waitingForPhone) return void io.say("  Once it is confirmed: npx worktrust remote pair links a phone, if none is linked yet."); // no relay yet: a phone could not reach it
+  if (waitingForPhone) return void io.say(old === "unreachable" ? SAID.restart : old === "kept" ? SAID.keptOff : "  Once it is confirmed: npx worktrust remote pair links a phone, if none is linked yet."); // no relay yet: a phone could not reach it
   if (!io.has("no-pair")) await linkAndGrant(io, ready);
 }
 
@@ -155,7 +134,12 @@ const keyboardApply = (io) => async (change) => {
 };
 
 /** `remote pair`: a new QR for a phone (remote-connections.mjs `linkPhone`, which also ends `remote app`), then its reach. */
-const pair = (io) => linkAndGrant(io);
+async function pair(io) {
+  const identity = loadIdentity(), keys = identity ? loadKeys() : null;
+  if (!identity || !keys || !loadSettings().enabled) return linkAndGrant(io); // off, or never linked: refused there, before the link is looked at; a link made new never turns Remote Agent on
+  const old = await settleLink(io, { identity, keys }); // 0.11.29: never a code for a computer the account no longer has
+  return old === "alive" ? linkAndGrant(io) : old === "fresh" ? approve(io, "app", "fresh") : old === "unreachable" || old === "kept" ? void (process.exitCode = 1) : undefined;
+}
 
 async function phones(io, rest) {
   const list = loadPhones();
@@ -280,7 +264,7 @@ function status(io) {
   if (io.has("json")) { io.say(JSON.stringify(summary, null, 2)); return; }
   io.say(`  Remote: ${settings.enabled ? (settings.paused ? `paused (${settings.paused === "desk" ? "here" : "from a phone"})` : "on") : "off"}`);
   io.say(healthLine(summary.health)); if (summary.connection) io.say(gatewayLine(summary.connection)); // the newest sample, a minute old at most (remote-health.mjs); 0.11.17: stopped by the gateway, since when, the next try
-  io.say(`  Paired: ${identity ? `${identity.device_id} · key ${summary.fingerprint}` : "no"}`);
+  io.say(`  Paired: ${identity ? `${identity.device_id} · key ${summary.fingerprint}` : "no"}`); const over = endedLink(identity); if (over) io.say(endedLine(over));
   io.say(`  Gateway: ${summary.gateway === PRODUCTION_GATEWAY ? `${new URL(PRODUCTION_GATEWAY).host} (WorkTrust's)` : `${summary.gateway}${isLoopbackGateway(summary.gateway) ? " (this computer: dev relay)" : " (chosen here)"}`}`);
   for (const line of serviceLines(service, { cli: io.version })) io.say(line); // 0.11.26: installed, loaded, the release it runs and the one installed, connected since when
   io.say(`  Phones: ${summary.phones.confirmed} confirmed (${summary.phones.browsers_added} ${summary.phones.browsers_added === 1 ? "browser" : "browsers"} added by a phone), ${summary.phones.pending} pending · Folders granted: ${summary.projects}`);
@@ -296,6 +280,7 @@ async function remoteDispatch(args, io) {
   if (remoteStopsHere(sub)) return guideToNode(io, ["remote", ...args], { connected: io.connected?.() }); // Node before 22.4: node-guide.mjs
   if ((sub === "app" || sub === "web" || sub === "pair") && io.has("code")) codeGuard(io); // CLI 0.11.27: link a server, a person at a terminal only (remote-headless.mjs)
   if (sub === "app" || sub === "web") return approve(io, sub);
+  if (await turnOnFirst(io, sub, rest, approve)) return;
   if (sub === "pair") return pair(io);
   if (sub === "access") { needPaired(io); return accessCommand(io, keyboardApply(io)); } // 0.11.12: a linked phone's reach, chosen later
   if (sub === "status") { status(io); return void (await offerDefaultRoot(io, { at: "later" })); } // CLI 0.11.21: asked once, never with --json
@@ -304,7 +289,7 @@ async function remoteDispatch(args, io) {
     const s = loadSettings();
     saveSettings({ ...s, enabled: false, paused: null, desk_steer: false, voice: false }); uninstallSteerMod(); // the hard off takes steering and its mod (CLI 0.11.20) and voice (0.11.21) with it
     const kind = removeService(); io.say(ownHome(homedir()) ? `  Off. The service is removed (${kind}); the daemon stops by itself within seconds.` : `  Off. The service files in this home are removed (${kind}); no service manager was asked (${NOT_THIS_HOME}).`); if (alwaysState().on) io.say("  The system service that starts it with nobody logged in stays installed (it stays off while Remote is off): npx worktrust remote service always off removes it.");
-    if (io.has("forget")) { for (const f of ["remote-keys.json", "identity.json", "channels.json", "phones.json", "endorsements.json", "invite.json", "journal.jsonl", "projects.json", "pipelines.json", "released.json", "roots.json", "previews.json", "readers.json", "read-along.json", "chosen.json", "voice.json", "awake.json", "default-root.json", "steer-origins.json", "notice-keys.json"]) removeFile(f); io.say("  The remote keys, phones, folders and journal are deleted. The steered-session ledger stays, so earlier remote work stays out of your AI Hours."); }
+    if (io.has("forget")) { for (const f of ["remote-keys.json", "identity.json", "channels.json", "phones.json", "endorsements.json", "invite.json", "journal.jsonl", "projects.json", "link-ended.json", "last-link.json", "pipelines.json", "released.json", "roots.json", "previews.json", "readers.json", "read-along.json", "chosen.json", "voice.json", "awake.json", "default-root.json", "steer-origins.json", "notice-keys.json"]) removeFile(f); io.say("  The remote keys, phones, folders and journal are deleted. The steered-session ledger stays, so earlier remote work stays out of your AI Hours."); }
     return;
   }
   if (sub === "phones") return phones(io, rest);
@@ -346,3 +331,7 @@ async function remoteDispatch(args, io) {
   if (sub !== "help") { io.say(sub === "enable" ? "  Unknown command: remote enable. Use `npx worktrust remote app` (approve with your phone) or `npx worktrust remote web` (approve in the browser)." : `  Unknown command: remote ${sub}. The remote commands are below.`); process.exitCode = 1; }
   io.say("  npx worktrust remote app | web | pair [--code] | service always on|off | access | connections | disconnect <n|name|fingerprint>|--all | status | pause | resume | disable [--forget] | phones [confirm|remove <id>|remove --all|allow-endorse on|off] | projects add|remove|list | run | pipeline review <folder>|status | roots add|remove|list|default on|off | modes allow|deny edit|auto|status | admin on|off | read-along on|off|status | desk-steer on|off|status | voice on|off|remove|status | awake on|off|status | awake lan on|off | web-search on|off|status | web-pages ask|off|status | desk-history on|off | preview allow|deny|list | codex on|off | opencode on|off | terminal on|off|list|start | attach <id> | releases [released <n>]");
 }
+
+/** The earlier account's grants here, when this computer is linked to another (remote-link.mjs, on the keyboard's yes); the steered ledger stays. */
+const GRANTS = ["channels.json", "phones.json", "endorsements.json", "invite.json", "journal.jsonl", "projects.json", "pipelines.json", "released.json", "roots.json", "previews.json", "readers.json", "read-along.json", "chosen.json", "voice.json", "awake.json", "steer-origins.json", "notice-keys.json", "settings.json"];
+function dropGrants() { uninstallSteerMod(); for (const f of GRANTS) removeFile(f); }

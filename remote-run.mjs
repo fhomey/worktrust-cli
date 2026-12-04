@@ -18,7 +18,7 @@ import { keepReaders, readAlongLine } from "./remote-settings.mjs";
 import { sessionProjects } from "./remote-projects.mjs";
 import { loadVoice } from "./remote-voice.mjs";
 import { createDeviceCounts, ensureRemoteDir, gatewayOf, isLoopbackGateway, issuerKeys, knownBrowser, loadDeskMarks, loadIdentity, loadKeys, loadPipelineReviews, loadProjects, loadSettings, readJson, remotePath, random, saveIdentity, webOf } from "./remote-store.mjs";
-import { openJournal } from "./remote-journal.mjs";
+import { openJournal } from "./remote-journal.mjs"; import { createLinkGuard, endedLine, endedLink } from "./remote-link.mjs";
 import { inventory as listAgents, offered } from "./remote-inventory.mjs";
 
 /** The agents as a phone may use them: what is installed, less what the person has not turned on (Codex). */
@@ -142,6 +142,8 @@ export async function runDaemon({ say = (l) => process.stdout.write(`${l}\n`), v
   // A computer saved with `gateway: null` (0.11.8 and 0.11.9 saved that when none was given) uses WorkTrust's relay: no new
   // approval is needed (owner, 2026-11-14: on by default).
   const gateway = gatewayOf(settings);
+  const over = endedLink(identity); // 0.11.29: this link was found dead; not started again until `remote app` links it (exit 0: no service manager restarts it)
+  if (over) return void say(endedLine(over));
   if (!webSocketAvailable()) throw new Error(`remote needs Node 22.4 or later (this is ${process.versions.node})`);
   const keysOf = issuerKeys(gateway);
   const claims = P.verifyBinding(identity.binding, { issuerKeys: keysOf, now: Date.now(), kind: "computer", deviceId: identity.device_id });
@@ -253,10 +255,11 @@ export async function runDaemon({ say = (l) => process.stdout.write(`${l}\n`), v
     if (invite?.code && !invite.used && invite.e * 1000 > Date.now() && (again || sentCode !== invite.code) && transport?.send({ frame: "pair_ticket", ticket: invite.code, expires_at: invite.e * 1000 })) sentCode = invite.code;
   };
   // The production gateway admits a computer on a five-minute assertion from the issuer, asked fresh for every challenge.
-  const { requestAssertion } = await import("./remote-pairing.mjs");
-  const authorize = () => (identity.origin ? requestAssertion({ origin: identity.origin, deviceId: identity.device_id, secret: keys.secret }) : Promise.resolve(null));
+  // 0.11.29 (remote-link.mjs): the same ask, and a link the issuer says ended (twice, apart) stops this service instead of redialling for ever.
+  const guard = identity.origin ? createLinkGuard({ origin: identity.origin, deviceId: identity.device_id, secret: keys.secret, log, onEnded: () => { process.stderr.write(`${endedLine(endedLink(identity) ?? {})}\n`); void stop(0); } }) : null;
+  const authorize = () => guard?.authorize() ?? Promise.resolve(null);
   transport = connectGateway({ url: gateway, identity, signingSecret: keys.secret.ed25519, log, authorize, onFrame: (f) => { dispatchFrame(f).catch((e) => log("frame_failed", { name: e?.name ?? "Error" })); },
-    onState: (state, info) => { log("gateway", { state, ...info }); keepGatewayState(state, info); keepLink(state, { version }); if (state === "held" || state === "stopped") process.stderr.write(`${gatewayLine(keptGatewayState())}\n`); if (state === "ready") registerCode(true); } });
+    onState: (state, info) => { log("gateway", { state, ...info }); keepGatewayState(state, info); keepLink(state, { version }); if (state === "held" || state === "stopped") process.stderr.write(`${gatewayLine(keptGatewayState())}\n`); if (state === "ready") registerCode(true); if (state === "stopped") void guard?.check(); } });
   say(`  WorkTrust remote is running for ${identity.device_id} (gateway ${new URL(gateway).host}). Ctrl+C stops it.`);
   let stopping = false;
   // `signal`: the service manager ends it. When an update asked for that (restartAsked: restart.json, or a newer installed

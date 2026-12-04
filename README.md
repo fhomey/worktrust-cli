@@ -67,7 +67,7 @@ computer in WorkTrust under Sources, Devices. More under [Undo](#undo).
 On a computer that is not connected yet:
 
 ```
-  WorkTrust CLI 0.11.28
+  WorkTrust CLI 0.11.29
   Not connected yet
 
 >  1  Look at this computer   npx worktrust look
@@ -84,13 +84,13 @@ On a computer that is not connected yet:
 Once it is connected (80 columns; on a wide terminal each row's sentence stands on the row itself, as a fourth column):
 
 ```
-  WorkTrust CLI 0.11.28
+  WorkTrust CLI 0.11.29
   Account        you@example.com
   This computer  imac · connected since 2026-11-03
   Remote Agent   approved, 2 connections
   Sharing        session hook on · AI apps on (7) · Remote Agent approved
 
-   1  Update WorkTrust · up to date (0.11.28)   npx worktrust update
+   1  Update WorkTrust · up to date (0.11.29)   npx worktrust update
 >  2  Check this computer                      npx worktrust
    3  Remote Agent ›                           npx worktrust remote …
    4  Import earlier history ›                 npx worktrust history …
@@ -191,6 +191,10 @@ this keyboard, and it has its own key, apart from the measuring key.
 1. `npx worktrust remote app` shows a QR code here. You scan it with the WorkTrust app and approve this computer with your authenticator. `npx worktrust remote web` does the same in your browser.
 2. `npx worktrust remote projects add <folder>` allows a folder. A phone can start an agent only in folders you allowed here.
 3. `npx worktrust remote pair` shows a QR code for a phone: five minutes, one phone, once.
+
+When Remote Agent is off, `remote pair` and the other commands that need it ask in your terminal whether to turn it on, and
+how (for your phone or for a browser); yes runs `remote app` or `remote web` with the same questions and approval. No, a pipe,
+CI and `--yes` change nothing.
 
 **A computer without a screen** (a server over SSH, a VM, a Mac in a rack). Over SSH, or on Linux without a display,
 `npx worktrust remote pair` (and `remote app`) prints beside the QR two codes and this computer's key: 8 characters to type in

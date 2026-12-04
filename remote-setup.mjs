@@ -36,9 +36,13 @@ export function createSetup({ phone, steps, now = Date.now, write = (body) => wr
   /** A folder question the moment a guarded folder was added; placed right after the step that asked last. */
   function folder(name) {
     const id = FOLDER_IDS[name];
-    // Once per folder per question (two roots in Desktop: one dialog); the default folder's own question may ask it again.
-    const last = list.reduce((n, s, i) => (s.id !== "folder_access" && s.state !== "pending" ? i : n), -1);
-    if (!id || ended || list.slice(last + 1).some((s) => s.id === "folder_access" && s.folder === id) || list.length >= P.MAX_SETUP_STEPS) return null;
+    if (!id || ended) return null;
+    // ONCE PER FOLDER (0.11.29; the owner's phone listed "Allow your Desktop folder" twice): a root in Desktop asked it, then the
+    // default folder in Desktop asked it again. Answered yes: nothing more to show. Passed over: the same row, asked again.
+    const had = list.find((s) => s.id === "folder_access" && s.folder === id);
+    if (had && had.state !== "skipped") return null;
+    if (had) { had.state = "pending"; delete had.why; save(); return id; }
+    if (list.length >= P.MAX_SETUP_STEPS) return null;
     const next = list.findIndex((s) => s.state === "pending" && s.id !== "folder_access"); // before the next question, after the folders already added
     list.splice(next < 0 ? list.length : next, 0, { id: "folder_access", folder: id, state: "pending" });
     save();

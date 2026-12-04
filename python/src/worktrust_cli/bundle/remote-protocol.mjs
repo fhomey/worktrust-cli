@@ -2021,6 +2021,32 @@ export const HEALTH_REASONS = ["pressure_critical", "low_memory_swap_growing", "
 const MB = int(0, 16_777_216);
 export const HEALTH_PROCESS_SPEC = object({ name: text(MAX_PROCESS_NAME, 1), memory_mb: MB });
 
+/**
+ * THE COMPUTER'S CORES BY KIND AND ITS STORAGE (CLI 0.11.29; owner, 2026-12-02: "18 cores: 6 ..., 12 ..." and "1.1 TB of 2.0 TB
+ * used"). Counts only: never a disk's name, a mount point, a serial number or a path. Sealed ONLY for a phone that asked
+ * `hardware` (inventory.get, a probe of its own; the CLI's remote-peers.mjs takes the key out for every other phone and
+ * browser), because an older one refuses a body with a key it does not know; an older CLI sends none.
+ *
+ *   core_kinds     the kernel's OWN name of each performance level and its logical cores (macOS hw.perflevelN), largest kind of
+ *                  core first as the kernel lists them; null where the system names none (Intel, Linux, Windows) or where they
+ *                  do not add up to `cores`. Whole total: `cores`, which every CLI with a health sample already sends.
+ *   disk_total_mb, disk_free_mb   the volume of the system root (statfs), free as a program may still use it; both or neither
+ *
+ * FROZEN with CLI 0.11.29: every phone that asks validates CORE_KINDS with oneOf, so a new name is a new field, never a member.
+ */
+export const CORE_KINDS = ["super", "performance", "efficiency"]         ;
+
+/** A disk is bounded apart from memory: 2^40 MB. */
+const DISK_MB = int(0, 1_099_511_627_776);
+export const HEALTH_HARDWARE_SPEC = object({
+  core_kinds: nullable(list(object({ kind: oneOf(CORE_KINDS), count: int(1, 4096) }), CORE_KINDS.length, 1)),
+  disk_total_mb: nullable(DISK_MB),
+  disk_free_mb: nullable(DISK_MB),
+});
+
+/** inventory.get's field (commands.ts spreads it): this phone reads device.health `hardware`. Only with `extended`. */
+export const HEALTH_GET_FIELDS = { hardware: optional(bool()) }         ;
+
 export const HEALTH_BODY_SPEC = object({
   sampled_at: int(0),
   level: oneOf(HEALTH_LEVELS),
@@ -2039,6 +2065,7 @@ export const HEALTH_BODY_SPEC = object({
   top: list(HEALTH_PROCESS_SPEC, 3),
   /** True while the daemon starts no new session (level red); running sessions continue. */
   refusing: bool(),
+  hardware: optional(HEALTH_HARDWARE_SPEC),
 });
 
 /**
@@ -2073,6 +2100,18 @@ export function processNameRefusal(name        )                {
   return null;
 }
 
+/** The rules between `hardware`'s fields; what is wrong, or null. */
+export function hardwareRule(hardware                            , cores               )                {
+  if (!hardware) return null;
+  const { core_kinds: kinds, disk_total_mb: total, disk_free_mb: free } = hardware;
+  if (kinds && new Set(kinds.map((k) => k.kind)).size !== kinds.length) return "hardware.core_kinds: a kind twice";
+  if (kinds && kinds.reduce((n, k) => n + k.count, 0) !== cores) return "hardware.core_kinds: not the cores";
+  if ((total === null) !== (free === null)) return "hardware.disk: both or neither";
+  if (total === 0) return "hardware.disk_total_mb: a disk of nothing is not read";
+  if (total !== null && free !== null && free > total) return "hardware.disk_free_mb: above the total";
+  return null;
+}
+
 /** The rules between fields, after the schema (events.ts validateEventBody). */
 export function healthRule(body            )                {
   for (const p of body.top) {
@@ -2082,6 +2121,8 @@ export function healthRule(body            )                {
   if (new Set(body.top.map((p) => p.name)).size !== body.top.length) return "top: a name twice";
   if (body.top.some((p, n) => n > 0 && p.memory_mb > body.top[n - 1] .memory_mb)) return "top: largest first";
   if (body.memory_total_mb !== null && body.memory_free_mb !== null && body.memory_free_mb > body.memory_total_mb) return "memory_free_mb: above the total";
+  const bad = hardwareRule(body.hardware, body.cores);
+  if (bad) return bad;
   const judged = healthLevel(body);
   if (judged.level !== body.level || judged.reasons.join() !== body.reasons.join()) return "level: not what the numbers say";
   if (body.refusing && body.level !== "red") return "refusing: only while red";
@@ -4261,7 +4302,7 @@ export const COMMAND_PAYLOAD_SPECS = {
      * Release 37: this phone asks a session's events after a sequence (session.attach `after`, the catch-up). Only with
      * `extended`; an older computer drops the unknown field, so the phone asks it by a probe of its own. CLI 0.11.27 `combined`: every optional field in ONE ask (inventory-asks.ts plan); probed alone, 0.11.26 refuses it.
      */
-    catch_up: optional(bool()), cli: optional(bool()), history: optional(bool()), combined: optional(bool()), ...DESK_GET_FIELDS, ...VOICE_GET_FIELDS, ...START_GET_FIELDS, ...WAKE_GET_FIELDS, ...SETUP_GET_FIELDS, ...APP_GET_FIELDS, // `app_build` (phone-app.ts, CLI 0.11.27): this phone's own build and platform, asked by a probe of its own; `setup` (setup-steps.ts, CLI 0.11.26): this phone reads device.inventory `setup`, the computer's keyboard steps after linking; `wake` (wake.ts, CLI 0.11.25): this phone reads device.inventory `wake` and may send device.wake; `default_root` and `agent_ref` (phone-start.ts, CLI 0.11.21); `voice` (voice.ts, CLI 0.11.21); `desk_live` (desk.ts, CLI 0.11.19); `history` (history.ts): this phone asks history.get and reads history.page; CLI 0.11.16, `cli`: this phone reads device.inventory `cli` (cli.ts), under the same two rules as catch_up
+    catch_up: optional(bool()), cli: optional(bool()), history: optional(bool()), combined: optional(bool()), ...DESK_GET_FIELDS, ...VOICE_GET_FIELDS, ...START_GET_FIELDS, ...WAKE_GET_FIELDS, ...SETUP_GET_FIELDS, ...APP_GET_FIELDS, ...HEALTH_GET_FIELDS, // `hardware` (health.ts, CLI 0.11.29): this phone reads device.health `hardware`, asked by a probe of its own; `app_build` (phone-app.ts, CLI 0.11.27): this phone's own build and platform, asked by a probe of its own; `setup` (setup-steps.ts, CLI 0.11.26): this phone reads device.inventory `setup`, the computer's keyboard steps after linking; `wake` (wake.ts, CLI 0.11.25): this phone reads device.inventory `wake` and may send device.wake; `default_root` and `agent_ref` (phone-start.ts, CLI 0.11.21); `voice` (voice.ts, CLI 0.11.21); `desk_live` (desk.ts, CLI 0.11.19); `history` (history.ts): this phone asks history.get and reads history.page; CLI 0.11.16, `cli`: this phone reads device.inventory `cli` (cli.ts), under the same two rules as catch_up
   }),
   /** This computer's remote settings, each optional. Pausing from the phone is soft; `worktrust remote disable` at the
    * desk is the hard off, which no message can undo. */
@@ -4418,9 +4459,8 @@ export function validateCommandPayload                       (type   , value    
   if (type === "inventory.get") {
     const i = payload                                   ;
     if (i.device_name !== undefined && (i.extended !== true || !deviceNameOk(i.device_name))) return refuse("payload", "$payload.device_name: printable words, with extended");
-    if (i.model_switch !== undefined && i.extended !== true) return refuse("payload", "$payload.model_switch: with extended");
-    if (i.desk_sessions !== undefined && i.extended !== true) return refuse("payload", "$payload.desk_sessions: with extended");
-    if (i.catch_up !== undefined && i.extended !== true) return refuse("payload", "$payload.catch_up: with extended"); if (i.cli !== undefined && i.extended !== true) return refuse("payload", "$payload.cli: with extended"); if (i.history !== undefined && i.extended !== true) return refuse("payload", "$payload.history: with extended"); if (i.desk_live !== undefined && i.extended !== true) return refuse("payload", "$payload.desk_live: with extended"); if (i.desk_steer !== undefined && i.extended !== true) return refuse("payload", "$payload.desk_steer: with extended"); for (const k of ["desk_attach", "voice", "voice_read", "steer_via", "voice_notice", "voice_session", "default_root", "agent_ref", "probe_failed", "wake", "setup", "app_build", "desk_activity", "desk_tasks", "combined"]         ) if (i[k] !== undefined && i.extended !== true) return refuse("payload", `$payload.${k}: with extended`);
+    if (i.model_switch !== undefined && i.extended !== true) return refuse("payload", "$payload.model_switch: with extended"); if (i.desk_sessions !== undefined && i.extended !== true) return refuse("payload", "$payload.desk_sessions: with extended");
+    if (i.catch_up !== undefined && i.extended !== true) return refuse("payload", "$payload.catch_up: with extended"); if (i.cli !== undefined && i.extended !== true) return refuse("payload", "$payload.cli: with extended"); if (i.history !== undefined && i.extended !== true) return refuse("payload", "$payload.history: with extended"); if (i.desk_live !== undefined && i.extended !== true) return refuse("payload", "$payload.desk_live: with extended"); if (i.desk_steer !== undefined && i.extended !== true) return refuse("payload", "$payload.desk_steer: with extended"); for (const k of ["desk_attach", "voice", "voice_read", "steer_via", "voice_notice", "voice_session", "default_root", "agent_ref", "probe_failed", "wake", "setup", "app_build", "desk_activity", "desk_tasks", "combined", "hardware"]         ) if (i[k] !== undefined && i.extended !== true) return refuse("payload", `$payload.${k}: with extended`);
   }
   if (type === "session.attach") {
     const a = payload                                    ;

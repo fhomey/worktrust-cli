@@ -2,6 +2,26 @@
 
 The WorkTrust CLI, newest first. What the tool is and how to use it: [README.md](README.md).
 
+## 0.11.29: linking a computer is quick, and a dead link repairs itself
+
+**Nothing to type when a link has ended.** `remote app`, `remote web` and `remote pair` first ask WorkTrust whether this
+computer's link is still alive. A link WorkTrust says was never confirmed or expired is cleaned up and a new one is made in the
+same run ("The old link had expired. Making a new one."). A link you or an admin removed is said as removed and made again only
+when you say yes. When WorkTrust does not answer, answers with an error, or only says the link is not active without saying it
+ended, nothing is changed and the link is kept. Remote Agent is never turned on by this: where it is off, `remote pair` still
+says so and `remote app` asks first. Linking to another account asks first and removes the earlier account's phones and folders. Installs of 0.11.27 and 0.11.28 with a dead link are repaired by their first run of this version.
+
+**An abandoned attempt leaves nothing behind.** The keys and the link are written only once your phone confirmed the computer.
+Ctrl+C, a closed terminal or ten minutes without an answer ends the attempt here and at WorkTrust. A second terminal says that
+another one is linking.
+
+**The service stops by itself when its link has ended**, with the reason in `remote status`, instead of redialling for ever.
+
+**Heard, not polled.** The approval and the confirmation on your phone reach this terminal within a second (WorkTrust holds
+the question open), where the confirmation could take twelve. With a WorkTrust that does not hold it, the pace is as before.
+
+Your phone lists a folder permission once ("Allow your Desktop folder" could appear twice).
+
 ## 0.11.28: archive and trash mail from your phone
 
 **Archive and Trash for the mailboxes on this computer.** The WorkTrust app can now archive a mail thread or move it to Trash

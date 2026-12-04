@@ -149,7 +149,7 @@ export const ONE_SCAN_WAIT_MS = 30_000;
  * secret into the scrollback; it is printed only with --show-link (`showLink`), as `remote app` does since 0.11.10.
  * → the phone the daemon confirmed by the QR, or null.
  */
-export async function linkPhone(io, ready = null, { waitMs = ONE_SCAN_WAIT_MS, now = Date.now, tick = 1000, countdown = startCountdown, showLink = Boolean(io.has?.("show-link")) } = {}) {
+export async function linkPhone(io, ready = null, { waitMs = ONE_SCAN_WAIT_MS, now = Date.now, tick = 250, countdown = startCountdown, showLink = Boolean(io.has?.("show-link")) } = {}) {
   const keys = loadKeys(), identity = loadIdentity(), settings = loadSettings();
   if (!keys || !identity) io.fail("this computer is not paired for remote yet: run `npx worktrust remote app` (or `remote web`)");
   // Off is its own state (owner, 2026-11-14): a missing gateway no longer exists, WorkTrust's is the default (gatewayOf).

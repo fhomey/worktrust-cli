@@ -28,6 +28,7 @@
  *   agent_ref       CLI 0.11.21: a claude-code session row's `agent_ref` (Claude Code's own uuid, for `claude --resume`)
  *   probe_failed    CLI 0.11.22: the reject reason `probe_failed` (remote-inventory.mjs checkStartProbed: Claude Code's version and
  *                   help could not be read, asked again once); every other phone hears `busy` ("try again"), never `unsupported`
+ *   hardware        CLI 0.11.29: a health sample's `hardware` (the cores by kind, the storage; protocol health.ts)
  *
  * The daemon seals NOTHING for a channel that did not pass through `bodyFor` (remote-daemon.mjs sealAll).
  */
@@ -50,6 +51,9 @@ export function createPeers({ voiceOf = () => false, voiceKey = () => false, isB
   const setupPeers = new Set();
   const setupBodyFor = (peer, type, body) => (type !== "device.inventory" || !("setup" in body) || (setupPeers.has(peer) && body.setup?.phone === peer) ? body : (({ setup: _drop, ...rest }) => rest)(body));
   const wakeBodyFor = (peer, type, body) => (type !== "device.inventory" || !("wake" in body) ? body : !wakePeers.has(peer) ? (({ wake: _drop, ...rest }) => rest)(body) : isBrowser(peer) === false ? body : { ...body, wake: { ...body.wake, card: null } });
+  // CLI 0.11.29 (protocol health.ts): `hardware` (cores by kind, storage) in a health sample only for a phone that asked it; an older one refuses the key.
+  const hardwarePeers = new Set();
+  const hardwareBodyFor = (peer, type, body) => (type !== "device.health" || !("hardware" in body) || hardwarePeers.has(peer) ? body : (({ hardware: _drop, ...rest }) => rest)(body));
   const probePeers = new Set(); // CLI 0.11.22: the reject reason `probe_failed`, only for a phone that asked it (others hear `busy`)
   const probeBodyFor = (peer, type, body) => (type === "command.rejected" && body?.reason === "probe_failed" && !probePeers.has(peer) ? { ...body, reason: "busy" } : body);
   const voicePeers = new Set(), readPeers = new Set(), viaPeers = new Set(); // CLI 0.11.21: `voice` { on, enrolled }, its `read` (asked `voice_read`), and a user turn's `via` (asked `steer_via`)
@@ -99,11 +103,12 @@ export function createPeers({ voiceOf = () => false, voiceKey = () => false, isB
     if (payload.extended === true && payload.probe_failed === true && env.sender_device_id) probePeers.add(env.sender_device_id);
     if (payload.extended === true && payload.wake === true && env.sender_device_id) wakePeers.add(env.sender_device_id);
     if (payload.extended === true && payload.setup === true && env.sender_device_id) setupPeers.add(env.sender_device_id);
+    if (payload.extended === true && payload.hardware === true && env.sender_device_id) hardwarePeers.add(env.sender_device_id);
     if (payload.extended === true && payload.desk_activity === true && env.sender_device_id) activityPeers.add(env.sender_device_id);
     if (payload.extended === true && payload.desk_tasks === true && env.sender_device_id) tasksPeers.add(env.sender_device_id);
   }
   // CLI 0.11.21: `default_root` and a row's `agent_ref` leave every inventory last, for a phone that did not ask each (asking needs `extended`, so a phone that never asked that loses both too).
-  return { bodyFor: (channel, record) => deskWorkBodyFor(channel.peer_device_id, record.type, startBodyFor(channel.peer_device_id, record.type, bodyFor(channel, record))), note, readsActivity: () => activityPeers.size > 0, readsTasks: (peer) => tasksPeers.has(peer), readsWake: () => wakePeers.size > 0, readsSetup: () => setupPeers.size > 0, readsDesk: () => deskPeers.size > 0, readsCli: () => cliPeers.size > 0, readsLive: (peer) => (peer === undefined ? livePeers.size > 0 : livePeers.has(peer)), readsSteer: (peer) => (peer === undefined ? steerPeers.size > 0 : steerPeers.has(peer)), readsVoice: () => voicePeers.size > 0, readsDefaultRoot: () => rootPeers.size > 0, readsVoiceNotice: (peer) => readyPeers.has(peer) };
+  return { bodyFor: (channel, record) => hardwareBodyFor(channel.peer_device_id, record.type, deskWorkBodyFor(channel.peer_device_id, record.type, startBodyFor(channel.peer_device_id, record.type, bodyFor(channel, record)))), note, readsActivity: () => activityPeers.size > 0, readsTasks: (peer) => tasksPeers.has(peer), readsWake: () => wakePeers.size > 0, readsSetup: () => setupPeers.size > 0, readsDesk: () => deskPeers.size > 0, readsCli: () => cliPeers.size > 0, readsLive: (peer) => (peer === undefined ? livePeers.size > 0 : livePeers.has(peer)), readsSteer: (peer) => (peer === undefined ? steerPeers.size > 0 : steerPeers.has(peer)), readsVoice: () => voicePeers.size > 0, readsDefaultRoot: () => rootPeers.size > 0, readsVoiceNotice: (peer) => readyPeers.has(peer) };
 }
 
 /**

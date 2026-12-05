@@ -2179,6 +2179,30 @@ export const DESK_ACTIVITY_STATES = ["working", "step_open", "waiting", "idle"] 
 
 export const DESK_ACTIVITY_SPEC = object({ state: oneOf(DESK_ACTIVITY_STATES), since: int(0), agents: int(0, 100) });
 
+/**
+ * WHY A DESK SESSION CANNOT TAKE A PROMPT NOW (CLI 0.11.31; owner, 2026-12-05: "if you open a repo or a session that is busy, you
+ * must be able to put a prompt in it", and the phone showed no composer and no reason). Read on the computer, per row of
+ * `desk_sessions`, sealed only for a phone that asked `inventory.get` `steer_why` (an older phone refuses the unknown key; an older
+ * computer drops an ask naming it, so it rides a probe of its own). `ok` is the row's `steerable`; `reason` is there exactly when
+ * it is not:
+ *
+ *   off           steering is off at this computer's keyboard (read along on)
+ *   read_off      read along (or desk history under it) is off at the keyboard, and steering with it: read along first
+ *   mod_missing   the switch is on but WorkTrust's helper (the worktrust-steer mod) is not installed
+ *   mod_stale     no fresh heartbeat from the helper in THIS session: the window started before the helper was installed (or
+ *                 the window was not reloaded since), mods are blocked here, or the session is no longer open
+ *   ended         the helper said this session ended
+ *   claude_old    the session's Claude Code is older than the helper needs (MIN_CLAUDE_CODE_STEER, 2.1.304)
+ *   bypass        the session runs in Claude Code's `bypassPermissions` (and only that): a prompt from a phone would run anything unasked
+ *   mode_unknown  any other mode that does not ask: none heard yet (no hook since it started) or one this release does not know;
+ *                 refused as bypass is
+ *
+ * Never a word of the session, never a path: a reason from this list alone.
+ */
+export const DESK_STEER_WHY = ["off", "read_off", "mod_missing", "mod_stale", "ended", "claude_old", "bypass", "mode_unknown"]         ;
+
+export const DESK_STEER_SPEC = object({ ok: bool(), reason: optional(oneOf(DESK_STEER_WHY)) });
+
 export const DESK_SESSION_SPEC = object({
   session_ref: text(36, 36),
   project_id: id("prj"),
@@ -2189,6 +2213,8 @@ export const DESK_SESSION_SPEC = object({
   steerable: optional(bool()),
   /** CLI 0.11.27 (ACTIVITY above): what the computer can tell of the session's work now. Only for a phone that asked `desk_activity`. */
   activity: optional(DESK_ACTIVITY_SPEC),
+  /** CLI 0.11.31 (WHY above): whether a prompt may be sent now and, when not, why. Only for a phone that asked `steer_why`. */
+  steer: optional(DESK_STEER_SPEC),
 });
 
 /**
@@ -2201,7 +2227,7 @@ export const DESK_READS = ["off", "history", "live"]         ;
 
 /** inventory.get's field (commands.ts spreads it): this phone reads `desk_read` and may follow a desk session. Only with `extended`. */
 /** `desk_attach` (owner, 2026-11-26): this phone may send files with a prompt into a desk session (transfer.ts `desk_ref`, agent.prompt `attachments` beside `desk_ref`). */
-export const DESK_GET_FIELDS = { desk_live: optional(bool()), desk_steer: optional(bool()), desk_attach: optional(bool()), desk_activity: optional(bool()), desk_tasks: optional(bool()) }         ; // CLI 0.11.27: `desk_activity` (a desk row's `activity`, above) and `desk_tasks` (history.ts `tasks`: a desk session's task list and its jobs, on its own page)
+export const DESK_GET_FIELDS = { desk_live: optional(bool()), desk_steer: optional(bool()), desk_attach: optional(bool()), desk_activity: optional(bool()), desk_tasks: optional(bool()), steer_why: optional(bool()) }         ; // CLI 0.11.31: `steer_why` (a desk row's `steer`, WHY above); CLI 0.11.27: `desk_activity` (a desk row's `activity`, above) and `desk_tasks` (history.ts `tasks`: a desk session's task list and its jobs, on its own page)
 
 /** device.inventory's fields (events.ts spreads them): `desk_sessions` only for a phone that asked `inventory.get` `desk_sessions`, `desk_read` only for one that asked `desk_live`. */
 export const DESK_INVENTORY_FIELDS = { desk_sessions: optional(list(DESK_SESSION_SPEC, MAX_DESK_SESSIONS)), desk_read: optional(oneOf(DESK_READS)) }         ;
@@ -2230,6 +2256,7 @@ export function deskRule(desk                                    , projects     
   if (rows.some((d) => !CLAUDE_SESSION_REF.test(d.session_ref))) return "a session_ref is Claude Code's own uuid";
   if (new Set(rows.map((d) => d.session_ref)).size !== rows.length) return "a session twice";
   if (rows.some((d) => !projects.some((p) => p.project_id === d.project_id))) return "under a project the inventory lists";
+  if (rows.some((d) => d.steer !== undefined && (d.steer.ok === (d.steer.reason !== undefined) || (d.steerable !== undefined && d.steerable !== d.steer.ok)))) return "a row's steer: a reason exactly when not ok, the same answer as steerable";
   return null;
 }
 
@@ -4460,7 +4487,7 @@ export function validateCommandPayload                       (type   , value    
     const i = payload                                   ;
     if (i.device_name !== undefined && (i.extended !== true || !deviceNameOk(i.device_name))) return refuse("payload", "$payload.device_name: printable words, with extended");
     if (i.model_switch !== undefined && i.extended !== true) return refuse("payload", "$payload.model_switch: with extended"); if (i.desk_sessions !== undefined && i.extended !== true) return refuse("payload", "$payload.desk_sessions: with extended");
-    if (i.catch_up !== undefined && i.extended !== true) return refuse("payload", "$payload.catch_up: with extended"); if (i.cli !== undefined && i.extended !== true) return refuse("payload", "$payload.cli: with extended"); if (i.history !== undefined && i.extended !== true) return refuse("payload", "$payload.history: with extended"); if (i.desk_live !== undefined && i.extended !== true) return refuse("payload", "$payload.desk_live: with extended"); if (i.desk_steer !== undefined && i.extended !== true) return refuse("payload", "$payload.desk_steer: with extended"); for (const k of ["desk_attach", "voice", "voice_read", "steer_via", "voice_notice", "voice_session", "default_root", "agent_ref", "probe_failed", "wake", "setup", "app_build", "desk_activity", "desk_tasks", "combined", "hardware"]         ) if (i[k] !== undefined && i.extended !== true) return refuse("payload", `$payload.${k}: with extended`);
+    if (i.catch_up !== undefined && i.extended !== true) return refuse("payload", "$payload.catch_up: with extended"); if (i.cli !== undefined && i.extended !== true) return refuse("payload", "$payload.cli: with extended"); if (i.history !== undefined && i.extended !== true) return refuse("payload", "$payload.history: with extended"); if (i.desk_live !== undefined && i.extended !== true) return refuse("payload", "$payload.desk_live: with extended"); if (i.desk_steer !== undefined && i.extended !== true) return refuse("payload", "$payload.desk_steer: with extended"); for (const k of ["desk_attach", "voice", "voice_read", "steer_via", "voice_notice", "voice_session", "default_root", "agent_ref", "probe_failed", "wake", "setup", "app_build", "desk_activity", "desk_tasks", "combined", "hardware", "steer_why"]         ) if (i[k] !== undefined && i.extended !== true) return refuse("payload", `$payload.${k}: with extended`);
   }
   if (type === "session.attach") {
     const a = payload                                    ;

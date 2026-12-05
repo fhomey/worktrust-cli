@@ -29,6 +29,7 @@
  *   probe_failed    CLI 0.11.22: the reject reason `probe_failed` (remote-inventory.mjs checkStartProbed: Claude Code's version and
  *                   help could not be read, asked again once); every other phone hears `busy` ("try again"), never `unsupported`
  *   hardware        CLI 0.11.29: a health sample's `hardware` (the cores by kind, the storage; protocol health.ts)
+ *   steer_why       CLI 0.11.31: a desk row's `steer` ({ ok, reason }: why a prompt cannot be sent into it now; protocol desk.ts)
  *
  * The daemon seals NOTHING for a channel that did not pass through `bodyFor` (remote-daemon.mjs sealAll).
  */
@@ -79,6 +80,9 @@ export function createPeers({ voiceOf = () => false, voiceKey = () => false, isB
   const activityPeers = new Set(), tasksPeers = new Set();
   const deskWorkBodyFor = (peer, type, body) => (type === "device.inventory" && Array.isArray(body.desk_sessions) && !activityPeers.has(peer) && body.desk_sessions.some((d) => "activity" in d) ? { ...body, desk_sessions: body.desk_sessions.map(({ activity: _drop, ...row }) => row) } : type === "history.page" && body && "tasks" in body && !tasksPeers.has(peer) ? (({ tasks: _drop, ...rest }) => rest)(body) : body);
   const withoutSteer = (body) => ({ ...body, desk_sessions: body.desk_sessions.map(({ steerable: _drop, ...row }) => row) });
+  // CLI 0.11.31 (protocol desk.ts DESK_STEER_WHY): a desk row's `steer` only for a phone that asked `steer_why`; an older phone refuses the key, and the whole inventory with it.
+  const whyPeers = new Set();
+  const whyBodyFor = (peer, type, body) => (type === "device.inventory" && Array.isArray(body.desk_sessions) && !whyPeers.has(peer) && body.desk_sessions.some((d) => "steer" in d) ? { ...body, desk_sessions: body.desk_sessions.map(({ steer: _drop, ...row }) => row) } : body);
   const steerBodyFor = (peer, type, body) => (steerPeers.has(peer) ? body : type === "device.inventory" && Array.isArray(body.desk_sessions) ? withoutSteer(body) : type === "command.rejected" && (body?.reason === "bypass_mode" || body?.reason === "not_prompt") ? { ...body, reason: "not_allowed" } : body);
   // `locked_mode` (0.11.21) only ever reaches a voice key (remote-voice.mjs gate): any other peer, older or not, hears `not_allowed`.
   const lockedBodyFor = (type, body) => (type === "command.rejected" && body?.reason === "locked_mode" ? { ...body, reason: "not_allowed" } : body);
@@ -104,11 +108,12 @@ export function createPeers({ voiceOf = () => false, voiceKey = () => false, isB
     if (payload.extended === true && payload.wake === true && env.sender_device_id) wakePeers.add(env.sender_device_id);
     if (payload.extended === true && payload.setup === true && env.sender_device_id) setupPeers.add(env.sender_device_id);
     if (payload.extended === true && payload.hardware === true && env.sender_device_id) hardwarePeers.add(env.sender_device_id);
+    if (payload.extended === true && payload.steer_why === true && env.sender_device_id) whyPeers.add(env.sender_device_id);
     if (payload.extended === true && payload.desk_activity === true && env.sender_device_id) activityPeers.add(env.sender_device_id);
     if (payload.extended === true && payload.desk_tasks === true && env.sender_device_id) tasksPeers.add(env.sender_device_id);
   }
   // CLI 0.11.21: `default_root` and a row's `agent_ref` leave every inventory last, for a phone that did not ask each (asking needs `extended`, so a phone that never asked that loses both too).
-  return { bodyFor: (channel, record) => hardwareBodyFor(channel.peer_device_id, record.type, deskWorkBodyFor(channel.peer_device_id, record.type, startBodyFor(channel.peer_device_id, record.type, bodyFor(channel, record)))), note, readsActivity: () => activityPeers.size > 0, readsTasks: (peer) => tasksPeers.has(peer), readsWake: () => wakePeers.size > 0, readsSetup: () => setupPeers.size > 0, readsDesk: () => deskPeers.size > 0, readsCli: () => cliPeers.size > 0, readsLive: (peer) => (peer === undefined ? livePeers.size > 0 : livePeers.has(peer)), readsSteer: (peer) => (peer === undefined ? steerPeers.size > 0 : steerPeers.has(peer)), readsVoice: () => voicePeers.size > 0, readsDefaultRoot: () => rootPeers.size > 0, readsVoiceNotice: (peer) => readyPeers.has(peer) };
+  return { bodyFor: (channel, record) => whyBodyFor(channel.peer_device_id, record.type, hardwareBodyFor(channel.peer_device_id, record.type, deskWorkBodyFor(channel.peer_device_id, record.type, startBodyFor(channel.peer_device_id, record.type, bodyFor(channel, record))))), note, readsSteerWhy: () => whyPeers.size > 0, readsActivity: () => activityPeers.size > 0, readsTasks: (peer) => tasksPeers.has(peer), readsWake: () => wakePeers.size > 0, readsSetup: () => setupPeers.size > 0, readsDesk: () => deskPeers.size > 0, readsCli: () => cliPeers.size > 0, readsLive: (peer) => (peer === undefined ? livePeers.size > 0 : livePeers.has(peer)), readsSteer: (peer) => (peer === undefined ? steerPeers.size > 0 : steerPeers.has(peer)), readsVoice: () => voicePeers.size > 0, readsDefaultRoot: () => rootPeers.size > 0, readsVoiceNotice: (peer) => readyPeers.has(peer) };
 }
 
 /**

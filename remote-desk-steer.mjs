@@ -71,9 +71,23 @@ const readJsonFile = (file) => { try { return JSON.parse(readFileSync(file, "utf
  * mod is not loaded, the session closed, Claude Code too old) or `bypass_mode` (the mode skips the questions, or is unknown).
  */
 export function aliveOf(dir, ref, now) {
+  const why = aliveWhy(dir, ref, now);
+  return why === "ok" ? "ok" : why === "bypass" || why === "mode_unknown" ? "bypass_mode" : "unsupported";
+}
+
+/**
+ * The same heartbeat, said as the reason a phone that asked `steer_why` reads on the desk row (CLI 0.11.31; protocol desk.ts
+ * DESK_STEER_WHY): "ok", `mod_stale` (no heartbeat, or none fresh: the window started before the helper was installed, mods
+ * blocked, the session gone), `ended` (the helper said so), `claude_old`, `bypass` or `mode_unknown` (the mode not heard yet).
+ * aliveOf above is this, folded into the door's reject reasons; the two never disagree.
+ */
+export function aliveWhy(dir, ref, now) {
   const a = readJsonFile(join(dir, ref, "alive.json"));
-  if (!a || a.v !== 1 || a.ended === true || !Number.isSafeInteger(a.at) || now - a.at > ALIVE_FRESH_MS || a.at - now > ALIVE_FRESH_MS || !newer(a.version, MIN_CLAUDE_CODE_STEER)) return "unsupported";
-  return SAFE_MODES.includes(a.mode) ? "ok" : "bypass_mode";
+  if (!a || a.v !== 1 || !Number.isSafeInteger(a.at)) return "mod_stale";
+  if (a.ended === true) return "ended";
+  if (now - a.at > ALIVE_FRESH_MS || a.at - now > ALIVE_FRESH_MS) return "mod_stale";
+  if (!newer(a.version, MIN_CLAUDE_CODE_STEER)) return "claude_old";
+  return SAFE_MODES.includes(a.mode) ? "ok" : a.mode === "bypassPermissions" ? "bypass" : "mode_unknown"; // "bypass" only for Claude Code's own word for it (review F1): any other mode, unknown or new, is said as not known (both refused alike)
 }
 
 /** The mode a session's fresh heartbeat names (voice: a locked send reaches only `default` or `plan`), or null when none is fresh. */
@@ -161,6 +175,18 @@ export function createDeskSteer(o) {
   }
 
   /**
+   * THE ROW'S `steer` (CLI 0.11.31; owner, 2026-12-05; protocol desk.ts DESK_STEER_WHY), for a phone that asked `steer_why`: the
+   * same answer as `steerable` above (always) and, when it is no, why, so the phone can say the fix. `installed`: whether the helper is
+   * written (read once per inventory by the daemon). → { ok: true } or { ok: false, reason }.
+   */
+  function steerState(row, settings = o.settings(), installed = steerModInstalled(o.home ?? homedir())) {
+    if (steerOff(settings)) return { ok: false, reason: settings?.desk_live !== true || settings?.desk_history !== true ? "read_off" : "off" }; // read along off takes steering with it: its own fix comes first (review F4)
+    const why = UUID.test(row.session_ref) ? aliveWhy(dir(), row.session_ref, o.now()) : "mod_stale";
+    if (why === "ok") return { ok: true }; // the door decides by the heartbeat alone (prompt below), so this answer is always `steerable`'s
+    return { ok: false, reason: why === "mod_stale" && !installed ? "mod_missing" : why }; // no heartbeat because no helper: the fix is to write it again
+  }
+
+  /**
    * `how` (CLI 0.11.21, remote-voice.mjs): `{ voice: true }` for a voice key the voice module already let in (it never asks
    * `desk_steer`; it hears its receipts alone), with `modes`: the only modes a prompt sent while the phone was LOCKED may reach
    * (`locked_mode` otherwise), checked here, at the same point as the bypass rule. Everything else is the desk door, unchanged.
@@ -222,7 +248,7 @@ export function createDeskSteer(o) {
     if (pending.size === 0 && running.size === 0 && stop) { stop(); stop = null; }
   }
 
-  return { prompt, steerable, tick, deskProject, pending: () => pending.size, stop: () => { stop?.(); stop = null; } };
+  return { prompt, steerable, steerState, tick, deskProject, pending: () => pending.size, stop: () => { stop?.(); stop = null; } };
 }
 
 /** What `remote status` and `remote desk-steer status` say. */

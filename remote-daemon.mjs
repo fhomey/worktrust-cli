@@ -21,7 +21,7 @@ import { adminInventory } from "./remote-admin.mjs";
 import { createInventoryCache, createPeers, createQuietChannels, PROBE_STALE_ON, probeKey } from "./remote-peers.mjs"; import { createNotices, projectNameOf } from "./remote-notices.mjs";
 import { createCatchUp } from "./remote-catch-up.mjs";
 import { createHistory } from "./remote-history.mjs"; import { createDeskTasks } from "./remote-desk-activity.mjs";
-import { createDeskSteer, withOrigins } from "./remote-desk-steer.mjs"; import { createVoice, voiceOff } from "./remote-voice.mjs"; import { countPairTry } from "./remote-headless.mjs"; import { notePhoneApp } from "./remote-phone-app.mjs"; // CLI 0.11.27: a phone's own build (inventory.get `app_build`)
+import { createDeskSteer, withOrigins } from "./remote-desk-steer.mjs"; import { steerModInstalled } from "./remote-steer-mod.mjs"; import { createVoice, voiceOff } from "./remote-voice.mjs"; import { countPairTry } from "./remote-headless.mjs"; import { notePhoneApp } from "./remote-phone-app.mjs"; // CLI 0.11.27: a phone's own build (inventory.get `app_build`)
 
 // What a paused computer still answers: reading, configuring, disconnecting, and taking work away (a pipeline's cancel).
 const LIVE_COMMANDS = new Set(["preview.live_start", "preview.live_input", "preview.live_viewport", "preview.live_follow"]);
@@ -137,7 +137,7 @@ export function createDaemonCore(o) {
       sessions: (sessions?.listAll?.() ?? sessions?.list() ?? []).map((s) => ({ ...s, ...(releases?.ownerOf(s.session_id) ?? {}) })).slice(0, 100),
     };
     // Release 36, read only while a phone that asked is linked: this computer's own Claude Code sessions, under the projects above.
-    if (o.desk && (full || peers.readsDesk())) { try { body.desk_sessions = o.desk.list({ activity: (full || peers.readsActivity()) && deskReadOf(settings) === "live" }).filter((d) => body.projects.some((p) => p.project_id === d.project_id)).map((d) => ((full || peers.readsSteer()) ? { ...d, steerable: steer.steerable(d, settings) } : d)); } catch { o.log("desk_unreadable", {}); } } // `steerable` sealed only for a phone that asked `desk_steer` (remote-peers.mjs)
+    if (o.desk && (full || peers.readsDesk())) { try { body.desk_sessions = o.desk.list({ activity: (full || peers.readsActivity()) && deskReadOf(settings) === "live" }).filter((d) => body.projects.some((p) => p.project_id === d.project_id)).map((d) => ((full || peers.readsSteer()) ? { ...d, steerable: steer.steerable(d, settings) } : d)); const why = full || peers.readsSteerWhy(); if (why) { const installed = steerModInstalled(); body.desk_sessions = body.desk_sessions.map((d) => { const st = steer.steerState(d, settings, installed); return { ...d, steerable: st.ok, steer: st }; }); } } catch { o.log("desk_unreadable", {}); } } // `steerable` sealed only for a phone that asked `desk_steer`, `steer` (CLI 0.11.31: the reason when not; `steerable` then from the same one read, so the two never disagree) only for one that asked `steer_why` (remote-peers.mjs)
     return body;
   }
 

@@ -2,6 +2,18 @@
 
 The WorkTrust CLI, newest first. What the tool is and how to use it: [README.md](README.md).
 
+## 0.11.31: your phone says why a session on this computer cannot take a prompt
+
+**A reason instead of a missing box.** When you read along on your phone with a Claude Code session that runs on this computer,
+the box to type a prompt is now always there. When a prompt cannot be sent into that session, this computer tells your phone
+why, and your phone says it in one sentence with the fix: reading along or steering is switched off here, the helper is not installed, the
+window started before the helper was installed (start a new session in it), the session has ended, Claude Code is too old, or
+the session runs without permission checks. Where a command at this keyboard is the fix, your phone shows it to copy, such as
+`npx worktrust remote desk-steer on`.
+
+**Nothing else changed.** What may be sent into a session, and when it is refused, is as before: this version only says the
+reason. A phone that does not ask for the reason gets none, and an older phone works as it did.
+
 ## 0.11.30: back online seconds after sleep, new projects on your phone at once, and close a session from your phone
 
 **Connected again in seconds after the laptop slept.** A connection that died while the computer slept used to be waited on

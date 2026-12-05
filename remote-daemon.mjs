@@ -321,7 +321,7 @@ export function createDaemonCore(o) {
       savePhones({ ...phones, removed: phones.removed.filter((p) => p.device_id !== phone.device_id), pending: phones.pending.filter((p) => p.fingerprint !== phone.fingerprint), confirmed: [...phones.confirmed.filter((p) => p.fingerprint !== phone.fingerprint), { ...phone, how: "qr", confirmed_at: o.now() }] });
     }
     const spoken = accepted.value.phone.kind === "voice"; // a voice key: its one short channel, no inventory, no last seen (CLI 0.11.21). Last seen (0.11.7, `remote connections`): the moment this phone last opened a channel, kept on this computer only
-    if (spoken) voice.opened(accepted.value.phone); else { const now = loadPhones(); savePhones({ ...now, confirmed: now.confirmed.map((p) => (p.fingerprint === phone.fingerprint ? { ...p, seen_at: o.now() } : p)) }); }
+    if (spoken) voice.opened(accepted.value.phone); else { const now = loadPhones(); savePhones({ ...now, confirmed: now.confirmed.map((p) => (p.fingerprint === phone.fingerprint ? { ...p, seen_at: o.now(), ...(P.CLI_RELEASE.test(o.version ?? "") ? { seen_cli: o.version } : {}) } : p)) }); } // seen_cli (2026-12-05): the release that heard it, so `remote status` says "not seen since the update" until it is heard again
     for (const [id, c] of channels) if (c.peer_device_id === phone.device_id) { channels.delete(id); quiet.drop(id); }
     channels.set(accepted.value.channel.channel_id, accepted.value.channel); quiet.heard(accepted.value.channel.channel_id); persist();
     o.send({ frame: "welcome", welcome: accepted.value.welcome });

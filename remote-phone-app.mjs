@@ -21,6 +21,20 @@ import { terminalQr } from "./remote-qr.mjs";
 
 const FILE = "phone-app.json";
 export const PLATFORMS = ["ios", "android"];
+/**
+ * WHAT A PHONE NEEDS A NEWER BUILD FOR (owner, 2026-12-05: "see whether the CLI is updated with the phone"; remote-status.mjs
+ * phoneVerdict). A feature the phone asks for by a probe of its own (remote-client inventory-asks.ts), with the first phone
+ * build that carries it and the CLI release that serves it: `cli` is the release the phone's own capability.ts SINCE names for
+ * the same field (test-remote-status holds them equal). Every other field works across builds (the protocol's optional asks: an
+ * older phone is sent nothing new), so this list names what a person MISSES, never what breaks. A feature is said only once
+ * WorkTrust's newest build (the door's phone_app) reaches its build: never a build nobody can install.
+ *   hardware   CLI 0.11.29, release 72; the phone side shipped in build 45 (release-72.json, build 45 from its deploy commit)
+ *   steer_why  CLI 0.11.31, release 74; the phone side is build 47 (built from release 74's deploy tree, docs/OPEN.md)
+ */
+export const PHONE_FEATURES = Object.freeze([
+  Object.freeze({ id: "hardware", build: 45, cli: "0.11.29", words: "the computer's cores and storage" }),
+  Object.freeze({ id: "steer_why", build: 47, cli: "0.11.31", words: "a prompt box in every desk session" }),
+]);
 const LINK = /^(?:https:\/\/apps\.apple\.com\/[A-Za-z0-9/_.-]{1,200}|https:\/\/testflight\.apple\.com\/join\/[A-Za-z0-9]{6,16}|https:\/\/play\.google\.com\/store\/apps\/details\?id=[A-Za-z0-9._]{1,150})$/;
 /** The phone's own name when it sent one, else its kind (as remote-connections.mjs phoneType). */
 const nameOf = (p) => (typeof p?.name === "string" && p.name.trim() ? p.name.trim().slice(0, 64) : "phone");

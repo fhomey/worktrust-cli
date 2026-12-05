@@ -1,11 +1,11 @@
 {
-  "version": "0.11.31",
+  "version": "0.11.32",
   "files": {
     "chat-exports.mjs": "f026c5a063f62c22ba6f25474a9d9fdbb6074beebbfe1faff2a876c437a1a000",
     "claude-mod.mjs": "02d86b0cdddf39879efc5194c0a5be6b41456faedec28963dc123a4e88dc3942",
     "cli-colour.mjs": "9736ab0801b3889967134a916680acb9dc3d614db6fd221be9c5ae7079d9d173",
     "cli-look.mjs": "1c8eea30fa57dbdbf260e5e45f017a9ca85c77bd511569f931bfd80c8cdb648a",
-    "cli-menu-remote.mjs": "8806ffdbd5adebc92890bdb2dede0c312061d7dc0ed2138564bc899df9c52a70",
+    "cli-menu-remote.mjs": "b3a9fda0afd1626f79b7a3d460873adb622542d3889163863d9c30b8ebdd1053",
     "cli-menu-search.mjs": "57ba1f18bd8363d2f7fbfb6d233a8c960d97d9dc46920514e4efde17abdab1cd",
     "cli-menu-switches.mjs": "fb3f4ff68d6de44441f26db33aea3d787a7fce4d8828c47d88695e5d6899f01b",
     "cli-menu.mjs": "941f2a2ba54e9040d94496a95be4a7ca948038ee887d11b2bb2f91adbfbdf20f",
@@ -48,12 +48,12 @@
     "remote-changes.mjs": "2141fece4961a5bc1bb1b046f78222812617457b1ba6452275eac6a897e62e19",
     "remote-claude-events.mjs": "58822471203c6a1b66cf81c115c4d713657c3dea5c7b98df959f894ee5b2e704",
     "remote-claude-progress.mjs": "2ca626d3dbc16d8d570abe1df6477b7e44ffb43c1d9145228ec5ea1928e415ca",
-    "remote-cli.mjs": "62e830af77c2ca3c506426675df7e41b6a885f85b6c2aab888b17a960fd66197",
+    "remote-cli.mjs": "4f92b3ec560a5ae92aeb1b8ad7c836e9281700fcc346ae3ababf8897b197afcf",
     "remote-coalesce.mjs": "cb0967d9cfe81e3892bcade8349d6814db98be8c2adbdb54df0b8d1b142f65d1",
     "remote-codex-events.mjs": "58657d6070a50c837737cb85f5a1eaf9c2cbc4e1adfe3e970748ab3b2af94631",
     "remote-connections.mjs": "c2bb1645314d635703bd4157acd364158cca2091019a3b26281d264945b59f82",
     "remote-countdown.mjs": "b1020c59fcae3cbf6c355976b2a5ef80a3476ffadcd9949e8e884bedfd1efa06",
-    "remote-daemon.mjs": "e5084d6dd6db3f4c54ede9065a825726040c4bb9be49fd0a8b9788c3f8097d64",
+    "remote-daemon.mjs": "28ce11e17e70785c3a8edb0615ca0a02fd3ea0e74b94ebbace1fbce2fe52760b",
     "remote-default-root.mjs": "943e81e0edc8eedfbc526fe4c5a62b946a5ff53ff6d552d6599a96ec9fbc6c32",
     "remote-desk-activity.mjs": "53658ecf808080b1318e9ff6f644d070f9ad34c8cd497b746d30a413daa57b8d",
     "remote-desk-sessions.mjs": "c77820839df38d2c316bccf54b0855ba741cea7b08f8d1594cf5984c6235cd0c",
@@ -105,7 +105,7 @@
     "remote-pace.mjs": "fa67a2a2ecac6233f0952852464602a7be875449e07f7d7e69ec45c392faea39",
     "remote-pairing.mjs": "8aa86efa6b2c8f666132bdaa839ccd8e924d878a38a2b39a4f65584498b75b6c",
     "remote-peers.mjs": "92582b6479973a6e291137ef86d3ac62786f520b899d013a72cc6d448a12ca75",
-    "remote-phone-app.mjs": "420bead989aafa8da422660386a73e079f067c5ffc4b72dc3373e38a9cc23158",
+    "remote-phone-app.mjs": "362aca188946688f58ca43e33f1ca55ecef6b33ab9d46de4169910ee17fe9aca",
     "remote-pipeline-config.mjs": "00cde6a61ce21144c51ac56fce42fee159aa9dba6586218a7ea790ce4a6bd40b",
     "remote-pipeline-parsers.mjs": "43ca0d332d7bc883c4759a754a555815ae5dfe133446b91ba9f2e48a350fa20f",
     "remote-pipeline.mjs": "b856ead989b29ddb618ef69bbacd104bae2b02c9d1c5214291d08ce469a8b24e",
@@ -129,6 +129,7 @@
     "remote-sessions.mjs": "80de3add3bfc041fbd9b505cd8fac4b0c5ae00a799c41bdacb9b1b5f1df11dec",
     "remote-settings.mjs": "96eaf161ec1b32a971c33c2d9f41e70f362a26c206e438db6c4446e9f605f560",
     "remote-setup.mjs": "0fe6ed79afed65855cab86f65fdee025016b35469585eb95e011b4c02229e5aa",
+    "remote-status.mjs": "9d67d1326f47d62d1122e7ea769b5212c26b0ad6129a30b39cb05a3ef4ba5a8d",
     "remote-steer-mod.mjs": "11f1fd06924bbd568b91ee8ee024ea46a1b3332fed03c1ca0f45faf4e23a50a0",
     "remote-steered.mjs": "ed9a58454b199a9390ed2a94be35e1604d30f3bee255c7efb71f0b3c56d817c3",
     "remote-steering.mjs": "593447f3b7abbf3b91237d6d8a1aebcce9fbddc5ea5874341241ee45d83e5196",
@@ -152,6 +153,6 @@
     "stretch-evidence.mjs": "5f5667b92adf11b1a5a6330a0f26dd6db73d56fe60823d9a5246dab71d27d380",
     "transcript-readers.mjs": "3dfdd9d2189063f24dbd5c2abec6bb21e2bb36f22b89d0d84282e12216022670",
     "worktrust-launch.mjs": "84801bd29d472d48188c126b9ebe3989a3132b54e13cc4fe534ff7c383a294ee",
-    "worktrust.mjs": "ab5c7a6e9f1058386eb4d84f9a3bbd02f5d564e1989e2bba57cef5bd8bb2b08f"
+    "worktrust.mjs": "9e994224fbfd26b98184617251083e47618956ef898198de45ccacb9107714f5"
   }
 }

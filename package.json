@@ -1,6 +1,6 @@
 {
   "name": "worktrust",
-  "version": "0.11.31",
+  "version": "0.11.32",
   "description": "Couple this computer to WorkTrust: approve a code in your browser, and every AI app here reports what you built. Metadata only, no dependencies.",
   "type": "module",
   "bin": {
@@ -165,7 +165,8 @@
     "remote-web.mjs",
     "remote-headless.mjs",
     "remote-always.mjs", "remote-link.mjs",
-    "remote-phone-app.mjs"
+    "remote-phone-app.mjs",
+    "remote-status.mjs"
   ],
   "engines": {
     "node": ">=18"

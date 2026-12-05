@@ -8,7 +8,8 @@
  *                                                     `remote enable`, which asked which of the two, is gone (owner,
  *                                                     2026-11-12, CLI 0.11.7): an unknown subcommand that names them
  *   remote pair [--code]                              a new QR for a phone (ten minutes, one phone, once); --code also prints its code to type or paste, for a computer without a screen (0.11.27, remote-headless.mjs)
- *   remote status [--json]                            what is on, paired, running, granted and installed
+ *   remote status [--details|--json]                  this computer, each phone with its verdict, what a phone may do, the agent
+ *                                                     (remote-status.mjs, 2026-12-05); --details every line of before
  *   remote pause | resume                             refuse every command for now | take them again
  *   remote disable [--forget]                         the hard off: the service removed; --forget also deletes the keys
  *   remote connections                                every phone and browser linked here, and this computer's own link
@@ -45,7 +46,7 @@ import { canonicalProject } from "./remote-policy.mjs";
 import { SAID, endedLine, endedLink, linkComputer, settleLink } from "./remote-link.mjs"; // CLI 0.11.29: is the link alive, and the pairing itself
 import { accessCommand, askLine, connectionsCommand, disconnectCommand, linkedSummary, linkPhone, reachStep, removeOneCommand, removePhones, withName } from "./remote-connections.mjs";
 import { NOT_THIS_HOME, ownHome, removeService, servicePlatform } from "./remote-service.mjs"; import { handoverCommand, serviceFacts, serviceLines, startService } from "./remote-service-restart.mjs"; // 0.11.26: a bounded restart that says what is true
-import { terminalQr } from "./remote-qr.mjs"; import { behindPhones, statusLine as phoneAppLine } from "./remote-phone-app.mjs"; // CLI 0.11.27: a linked phone on an older build
+import { terminalQr } from "./remote-qr.mjs"; import { behindPhones, loadNewest, statusLine as phoneAppLine } from "./remote-phone-app.mjs"; // CLI 0.11.27: a linked phone on an older build
 import { gatewayLine, keptGatewayState, webSocketAvailable } from "./remote-transport.mjs";
 import { healthLine, keptHealth } from "./remote-health.mjs";
 import { guideToNode, remoteStopsHere } from "./node-guide.mjs";
@@ -53,11 +54,12 @@ import { inventory } from "./remote-inventory.mjs";
 import { allowCommand, parsePipelineConfig, PIPELINE_FILE } from "./remote-pipeline-config.mjs";
 import { pipelineState, projectReviewHash, readProjectFile } from "./remote-pipeline.mjs";
 import { openJournal } from "./remote-journal.mjs";
-import { deskReadOf, loadPreviewGrants, savePreviewGrants, loadDeskMarks, loadPipelineReviews, loadRoots, remotePath, saveDeskMarks, savePipelineReviews } from "./remote-store.mjs";
-import { switchesAtLink, switchesOffLines } from "./remote-read-along.mjs"; import { codeGuard, headlessLines } from "./remote-headless.mjs"; import { alwaysCommand, alwaysLine, alwaysState } from "./remote-always.mjs"; import { deskSteerCommand, withdrawInboxes } from "./remote-desk-steer.mjs"; import { uninstallSteerMod } from "./remote-steer-mod.mjs"; import { voiceCommand, voiceLine } from "./remote-voice.mjs"; import { awakeCommand, awakeLines } from "./remote-awake.mjs"; import { ownCard } from "./remote-wake.mjs"; // CLI 0.11.25: Stay reachable and Wake-on-LAN (docs/remote-agents/WAKE.md)
+import { deskReadOf, loadChosen, loadPreviewGrants, savePreviewGrants, loadDeskMarks, loadPipelineReviews, loadRoots, remotePath, saveDeskMarks, savePipelineReviews } from "./remote-store.mjs";
+import { switchOn, switchesAtLink, switchesOffLines } from "./remote-read-along.mjs"; import { codeGuard, headlessLines } from "./remote-headless.mjs"; import { alwaysCommand, alwaysLine, alwaysState } from "./remote-always.mjs"; import { deskSteerCommand, withdrawInboxes } from "./remote-desk-steer.mjs"; import { steerModInstalled, uninstallSteerMod } from "./remote-steer-mod.mjs"; import { voiceCommand, voiceLine } from "./remote-voice.mjs"; import { awakeCommand, awakeLines } from "./remote-awake.mjs"; import { ownCard } from "./remote-wake.mjs"; // CLI 0.11.25: Stay reachable and Wake-on-LAN (docs/remote-agents/WAKE.md)
 import { rootLabel } from "./remote-projects.mjs"; import { autoNotice, projectsCommand } from "./remote-projects-cli.mjs"; import { defaultRootCommand, offerDefaultRoot } from "./remote-default-root.mjs"; import { adminCommand, deskHistoryCommand, deskReadLine, keptReaders, readAlongCommand, allowedModes, applySettingsChange, askMacFolderAccess, folderCheck, modesCommand } from "./remote-settings.mjs"; import { webCommand } from "./remote-web.mjs";
 import { CONFIRM, confirmYes } from "./remote-keyboard.mjs"; import { linkSetup } from "./remote-setup.mjs"; // owner, 2026-11-24: every confirmation takes y / yes / n / no
 import { turnOnFirst } from "./remote-keyboard.mjs"; // CLI 0.11.29: a command refused because Remote Agent is off asks to turn it on
+import { statusLines } from "./remote-status.mjs"; import { coloursFor } from "./cli-colour.mjs"; // owner, 2026-12-05: a calm `remote status`; --details keeps every line of before
 
 const fingerprintOf = (keys) => P.deviceFingerprint(keys.public);
 /** A question only a person at this keyboard answers: a terminal, then y or yes (confirmYes); --yes, Enter, n and no are No. */
@@ -256,6 +258,7 @@ function status(io) {
     gateway: gatewayOf(settings), gateway_default: settings.gateway === null || settings.gateway === undefined, service, node_websocket: webSocketAvailable(), phones: { confirmed: phonesList.confirmed.length, pending: phonesList.pending.length, browsers_added: phonesList.confirmed.filter((p) => p.how === "endorsed").length, allow_endorse: settings.allow_endorse === true }, projects: loadProjects().length, modes_allowed: allowedModes(settings), admin: settings.admin !== false, desk_read: deskReadOf(settings), desk_steer: settings.desk_steer === true, voice: settings.voice === true, readers: keptReaders(),
     agents: agents.map((a) => ({ adapter: a.adapter, version: a.version, adapter_ready: a.capabilities.start, switched_off: a.capabilities.start && (a.adapter === "codex" || a.adapter === "opencode") && settings[a.adapter] !== true, models: a.models === null ? "not listed" : a.models.length })), invite_open: Boolean(readJson("invite.json")?.used === false), health: keptHealth(), connection: keptGatewayState() };
   if (io.has("json")) { io.say(JSON.stringify(summary, null, 2)); return; }
+  if (!io.has("details")) return calmStatus(io, settings, identity, summary, phonesList);
   io.say(`  Remote: ${settings.enabled ? (settings.paused ? `paused (${settings.paused === "desk" ? "here" : "from a phone"})` : "on") : "off"}`);
   io.say(healthLine(summary.health)); if (summary.connection) io.say(gatewayLine(summary.connection)); // the newest sample, a minute old at most (remote-health.mjs); 0.11.17: stopped by the gateway, since when, the next try
   io.say(`  Paired: ${identity ? `${identity.device_id} · key ${summary.fingerprint}` : "no"}`); const over = endedLink(identity); if (over) io.say(endedLine(over));
@@ -266,6 +269,14 @@ function status(io) {
   io.say(`  Phones may add a browser: ${summary.phones.allow_endorse ? "yes" : "no"}`); io.say(deskReadLine(settings)); io.say(voiceLine(settings)); for (const line of [...switchesOffLines(settings), alwaysLine(), ...headlessLines(undefined, undefined, alwaysState().on), ...awakeLines()].filter(Boolean)) io.say(line);
   io.say(`  Agent modes a phone may start: ${allowedModes(settings).join(", ")} (npx worktrust remote modes)`);
   for (const a of summary.agents) io.say(`  Agent: ${a.adapter} ${a.version ?? ""} · ${a.switched_off ? `installed, switched off: npx worktrust remote ${a.adapter} on` : a.adapter_ready ? "remote adapter ready" : "installed, no adapter yet"} · models: ${a.models}`);
+}
+
+/** The calm sections (remote-status.mjs): the same reads as --json, and the phones' records for their verdicts. */
+function calmStatus(io, settings, identity, s, phones) {
+  const width = Math.max(40, (process.stdout.isTTY && process.stdout.columns) || Number(process.env.COLUMNS) || 80);
+  const facts = { now: Date.now(), cli: io.version ?? null, remote: !settings.enabled ? "off" : settings.paused ? (settings.paused === "desk" ? "paused_here" : "paused_phone") : "on", key: s.fingerprint, linkEnded: endedLink(identity), gateway: s.connection, service: s.service, health: s.health?.level ?? null, phones, newest: loadNewest(), agents: s.agents,
+    may: { read: deskReadOf(settings), steer: switchOn("desk_steering", settings), steerMod: steerModInstalled(), voice: switchOn("voice", settings), voiceRead: switchOn("voice_read", settings), modes: allowedModes(settings), projects: s.projects, roots: loadRoots().length, chosen: loadChosen() } };
+  for (const line of statusLines(facts, { width, paint: coloursFor(process.stdout) })) io.say(line);
 }
 
 export const remoteCommand = (args, io) => remoteDispatch(args, io); // every `worktrust remote …` (CLI 0.11.26: no question at its end any more; read along turns on with a link)

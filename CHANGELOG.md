@@ -2,6 +2,15 @@
 
 The WorkTrust CLI, newest first. What the tool is and how to use it: [README.md](README.md).
 
+## 0.11.32: a calm `remote status`, and whether each phone can use what this computer offers
+
+**One screen, quieter.** `npx worktrust remote status` now shows this computer's link, its service and the version it runs in a
+few aligned lines, and each confirmed phone on its own line with a verdict: up to date, an update of the phone app that brings a
+feature this computer already offers (with the build that has it), or not seen since this computer was last updated. A phone's
+app version is the one it last told this computer.
+
+**Nothing else changed.** Pairing, the link and what a phone may send are as before.
+
 ## 0.11.31: your phone says why a session on this computer cannot take a prompt
 
 **A reason instead of a missing box.** When you read along on your phone with a Claude Code session that runs on this computer,

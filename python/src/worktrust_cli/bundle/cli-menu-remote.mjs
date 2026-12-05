@@ -13,12 +13,13 @@ import { choose, muted, remoteState, runShown, typed } from "./cli-menu.mjs";
 import { makeProjectsFolder, pickFolder, pickerCommand, suggestedFolders } from "./folder-picker.mjs";
 import { awaitingName, awaitingRow, connections } from "./remote-connections.mjs";
 import { detailLines, deviceHistory, deviceLabel, historyRows as deviceRows, shortNumber } from "./remote-device-history.mjs";
-import { loadIdentity, loadProjects, loadRoots, loadSettings } from "./remote-store.mjs";
+import { loadIdentity, loadPhones, loadProjects, loadRoots, loadSettings } from "./remote-store.mjs";
 import { allowedModes, ceilingOf } from "./remote-settings.mjs";
 import { HEALTH_REFUSAL, keptHealth } from "./remote-health.mjs";
 import { defaultRootOf } from "./remote-store.mjs";
 import { ask, defaultRootItem, permissionsRow, switchItems } from "./cli-menu-switches.mjs";
 import { behindPhones, updateLines, updateRow } from "./remote-phone-app.mjs";
+import { deviceLines, devicesOf, localContext } from "./remote-status.mjs"; // owner, 2026-12-05: a phone's build and verdict above its acts
 
 const BACK = { label: "← Back", hint: "Esc", back: true }; // its name and its key say it: no sentence of its own (owner, 2026-11-14)
 const tilde = (path) => (path.startsWith(homedir()) ? `~${path.slice(homedir().length)}` : path);
@@ -107,7 +108,7 @@ function modesMenu(term, io, header) {
  * confirmation (remote-connections.mjs, a security decision of 2026-11-12): the menu confirms nothing itself and fills nothing in.
  */
 const day = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : "not known");
-function connectionsMenu(term, io, header) {
+export function connectionsMenu(term, io, header) {
   return level(term, header, "Connections to this computer", () => {
     const list = connections(), wide = Math.min(20, Math.max(4, ...list.map((c) => c.name.length))), last = term.size().columns >= 72; // a narrow terminal keeps name, kind and since
     if (list.length === 0) return [
@@ -116,7 +117,8 @@ function connectionsMenu(term, io, header) {
       { label: "History ›", hint: "npx worktrust remote phones --history", info: "Every device ever linked here: how long, how it ended.", run: () => devicesMenu(term, io, header) }, // 0.11.22: who was linked, and how long
       BACK,
     ];
-    const acts = (c) => () => level(term, header, `${c.name} · ${c.kind} · ${c.fingerprint}`, () => [
+    const facts = (c) => () => { const d = devicesOf(loadPhones()).find((x) => x.device_id === c.device_id) ?? c; return [...(typeof header === "function" ? header() : header), ...deviceLines(d, { ...localContext({ cli: io.version ?? null }), now: Date.now() }, term.size().columns - 1)]; }; // read again at every draw
+    const acts = (c) => () => level(term, facts(c), `${c.name} · ${c.kind} · ${c.fingerprint}`, () => [
       ...(c.state === "pending" ? [{ label: "Confirm it", hint: `npx worktrust remote phones confirm ${c.fingerprint}`, info: "Confirms this link. Check the fingerprint on the device.", run: async () => ((await runShown(term, io, ["remote", "phones", "confirm", c.fingerprint])) === false ? false : "back") }] : []),
       { label: "Disconnect", hint: `npx worktrust remote disconnect ${c.fingerprint}`, info: "Closes it. You type its name or code to confirm.", run: async () => ((await runShown(term, io, ["remote", "disconnect", c.fingerprint])) === false ? false : "back") },
       BACK,

@@ -20,7 +20,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import * as P from "./remote-protocol.mjs";
 
 const HOME = () => realpathOr(homedir());
-function realpathOr(path) { try { return realpathSync(path); } catch { return resolve(path); } }
+function realpathOr(path) { try { return realpathSync.native(path); } catch { return resolve(path); } } // .native: the case the disk spells (review of ac7e6dd84, A)
 
 /** Inside `root` (both canonical): equal to it or below it, never through `..`. */
 export const isInside = (root, path) => { const rel = relative(root, path); return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel)); };
@@ -52,7 +52,7 @@ export function canonicalProject(path) {
   if (typeof path !== "string" || path.trim() === "") return { ok: false, reason: "name a folder" };
   const given = resolve(path.replace(/^~(?=$|[\\/])/, homedir()));
   if (!existsSync(given)) return { ok: false, reason: "that folder does not exist" };
-  const canonical = realpathSync(given);
+  const canonical = realpathSync.native(given); // .native: `~/library/keychains` is ~/Library/Keychains on a case-insensitive disk (review of ac7e6dd84, A)
   if (!statSync(canonical).isDirectory()) return { ok: false, reason: "that is a file, not a folder" };
   const home = HOME();
   if (dirname(canonical) === canonical) return { ok: false, reason: "the root of the disk cannot be granted" };

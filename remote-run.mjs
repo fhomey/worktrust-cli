@@ -36,7 +36,7 @@ import { createLivePreview } from "./remote-live-preview.mjs";
 import { SETTING_WORDS } from "./remote-admin.mjs";
 import { appendPipelineMark } from "./remote-steered.mjs";
 import { createDaemonCore } from "./remote-daemon.mjs";
-import { createDesk } from "./remote-desk-sessions.mjs";
+import { createDesk } from "./remote-desk-sessions.mjs"; import { createInventoryWatch, INVENTORY_WATCH_MS, inventoryStamp } from "./remote-peers.mjs";
 import { connectGateway, gatewayLine, keepGatewayState, keptGatewayState, webSocketAvailable } from "./remote-transport.mjs";
 import { createHealthMonitor, fixtureReaders, HEALTH_REFUSAL, healthLine, keepHealth } from "./remote-health.mjs";
 import { createHandover, daemonBusy, holdDuring, ownLauncher, restartAsked } from "./remote-service.mjs"; import { keepLink } from "./remote-service-restart.mjs"; import { setupStamp } from "./remote-setup.mjs"; // 0.11.26: link.json, connected or offline since when (update and `remote status` read it)
@@ -296,7 +296,8 @@ export async function runDaemon({ say = (l) => process.stdout.write(`${l}\n`), v
   handover?.start();
   health.start();
   awake.sync(); setInterval(() => { const before = awake.state(); try { if (awake.sync() !== before) core.emit(null, "device.inventory", core.inventoryBody(false)); } catch { log("awake_error", {}); } }, 15_000).unref(); // `remote awake on|off` at the keyboard, taken within 15 s
-  // CLI 0.11.27 (remote-desk-activity.mjs): a desk session that starts or stops working is told within 15 s, sealed, and only while a phone that asked `desk_activity` is linked (else the rows carry no state and nothing changes).
-  let deskWork = ""; setInterval(() => { try { const body = core.inventoryBody(false), stamp = (body.desk_sessions ?? []).map((d) => (d.activity ? `${d.session_ref}:${d.activity.state}:${d.activity.agents}` : "")).join(","); if (stamp !== deskWork) { const told = deskWork !== "" || stamp.replace(/,/g, "") !== ""; deskWork = stamp; if (told) core.emit(null, "device.inventory", body); } } catch { log("desk_activity_error", {}); } }, 15_000).unref();
+  // CLI 0.11.27 (remote-desk-activity.mjs): a desk session that starts or stops working is told, sealed, and only while a phone that asked `desk_activity` is linked; CLI 0.11.30 (remote-peers.mjs createInventoryWatch): and a project that became reachable, or a desk session that appeared under one, within INVENTORY_WATCH_MS.
+  const reachStamp = () => { const projects = reachable(), ids = new Set(projects.map((p) => p.project_id)); return inventoryStamp({ projects, roots: loadRoots(), desk_sessions: core.reads.desk() ? desk.list({ activity: core.reads.activity() && deskReadOf(loadSettings()) === "live" }).filter((d) => ids.has(d.project_id)) : [] }); };
+  setInterval(createInventoryWatch({ stamp: reachStamp, build: () => core.inventoryBody(false), emit: (body) => core.emit(null, "device.inventory", body), log }), INVENTORY_WATCH_MS).unref();
   return new Promise(() => {});
 }

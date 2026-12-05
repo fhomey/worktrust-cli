@@ -2,6 +2,26 @@
 
 The WorkTrust CLI, newest first. What the tool is and how to use it: [README.md](README.md).
 
+## 0.11.30: back online seconds after sleep, new projects on your phone at once, and close a session from your phone
+
+**Connected again in seconds after the laptop slept.** A connection that died while the computer slept used to be waited on
+for ten to twenty minutes. Now a connection that stays silent is given up and a new one is made at once: when the computer
+wakes, when its network address changes, or when a ping goes unanswered. Waiting between attempts is still at most 30 seconds.
+
+**A new project shows on your phone at once.** A folder where you used Claude Code in the last 14 days can now be reached from
+your phone without adding it first. It is still refused when it is your home folder or above, a folder with secrets, a system
+folder (such as Library or AppData), a folder that holds other projects (such as Desktop), or a parent of a git project. A
+project that becomes reachable (a new repository in a root, a folder you allowed here) reaches your phone within seconds,
+without reconnecting. This is a switch at this keyboard only, on by default: `npx worktrust remote projects auto off` turns it
+off, `remote projects hide <folder>` and `show <folder>` keep one folder away from your phone or bring it back. Your phone
+cannot change it. The first remote command after the update says it once.
+
+**What your phone can reach, listed.** `npx worktrust remote projects` lists the folders your phone can reach, the folders
+shared by their own Claude Code sessions, and the folders it cannot reach, each with the command that shares it.
+
+**Close a session from your phone.** The session menu on your phone has Close session. It asks first, and says "Closed" only
+once this computer has closed it. A session that ran before the computer restarted can be closed too.
+
 ## 0.11.29: linking a computer is quick, and a dead link repairs itself
 
 **Nothing to type when a link has ended.** `remote app`, `remote web` and `remote pair` first ask WorkTrust whether this

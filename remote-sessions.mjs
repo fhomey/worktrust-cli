@@ -306,6 +306,13 @@ export function createSessions(ctx) {
         ctx.onSessionsChanged?.();
         return "taken";
       }
+      if (type === "session.close" && !live.has(env.session_id)) {
+        // CLI 0.11.30 (owner, 2026-12-04): a session the phone sees from the journal (it ran before this daemon) closes there; closed again, it stays closed.
+        const known = ctx.journal.session(env.session_id);
+        if (!known) return "not_found";
+        if (!known.closed) { ctx.journal.recordSession({ session_id: env.session_id, closed: true }); ctx.onSessionsChanged?.(); }
+        return "taken";
+      }
       const s = type === "agent.prompt" || type === "agent.steer" ? revive(env.session_id) : live.get(env.session_id);
       if (!s) return "not_found";
       if (type === "agent.prompt" || type === "agent.steer") { const refused = await words(s, type, payload, env.command_id); if (refused === null) said(ctx, s, type === "agent.steer" ? "steer" : "prompt", { command_id: env.command_id }, env.sender_device_id, payload.text, payload.attachments?.length ?? 0); return refused; }
@@ -313,7 +320,7 @@ export function createSessions(ctx) {
       if (type === "status.get") { ctx.emit(s.session_id, "status.report", statusOf(s), env.command_id); return "taken"; }
       if (type === "session.attach") { await ctx.replay(s.session_id, 0, env.sender_device_id); return "taken"; } // the asker only, paced (remote-catch-up.mjs)
       if (type === "session.rename") { s.name = payload.name; ctx.journal.recordSession({ session_id: s.session_id, name: s.name }); ctx.onSessionsChanged?.(); return "taken"; }
-      if (type === "session.close") { await stop(s); s.closed = true; live.delete(s.session_id); ctx.journal.recordSession({ session_id: s.session_id, closed: true }); return "taken"; }
+      if (type === "session.close") { await stop(s); s.closed = true; live.delete(s.session_id); ctx.journal.recordSession({ session_id: s.session_id, closed: true }); ctx.onSessionsChanged?.(); return "taken"; }
       return "unsupported";
     },
     /**

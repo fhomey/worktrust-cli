@@ -167,6 +167,36 @@ export const PROBE_BODY_MS = 2_000;
  */
 export const PROBE_STALE_ON = new Set(["session.created", "agent.attention", "agent.completed", "agent.failed", "agent.stopped", "agent.paused", "project.created", "release.updated"]);
 export const probeKey = ({ settings, projects, roots, phones }) => JSON.stringify([settings, projects.map((p) => p.project_id), roots.map((r) => r.root_id), [...(phones?.confirmed ?? []), ...(phones?.pending ?? [])].map((p) => [p.device_id, p.name ?? null])]);
+/**
+ * WHAT A PUSHED INVENTORY FOLLOWS WITHOUT A PHONE ASKING (CLI 0.11.30; the owner, 2026-12-04: a new repo, "dlg2026", never showed
+ * on the phone). A phone asks the inventory when it connects; afterwards it heard one only when a session of THIS daemon changed
+ * or (0.11.27) a desk session's activity did. So a project that became reachable while the app stayed open (a git repository made
+ * inside a root, a folder granted at the keyboard by another process) and a desk session that appeared under a shared project
+ * waited for the phone's next connect. The look (remote-run.mjs, every INVENTORY_WATCH_MS) stamps what a phone may reach, the
+ * desk sessions under it and what each is doing (ids, states and counts, nothing more) and builds and pushes the body only when
+ * that changed.
+ * The first look only sets the stamp, and pushes when a desk session is doing something (what 0.11.27 did).
+ */
+export const INVENTORY_WATCH_MS = 5_000;
+export const inventoryStamp = (body) => {
+  const desk = body.desk_sessions ?? [];
+  return { reach: [(body.projects ?? []).map((p) => p.project_id).join(","), (body.roots ?? []).map((r) => r.root_id).join(","), desk.map((d) => d.session_ref).join(",")].join("|"), work: desk.map((d) => (d.activity ? `${d.session_ref}:${d.activity.state}:${d.activity.agents}` : "")).join(",") };
+};
+export function createInventoryWatch({ stamp, build, emit, log = () => {} }) {
+  let last = null;
+  return () => {
+    try {
+      // The stamp is cheap (the reachable projects, the roots, the desk list); the whole body is built only when it changed
+      // (boundary review F3, 2026-12-04: building it every look scanned the suggested folders and cleared the probe cache).
+      const now = stamp(), key = `${now.reach}#${now.work}`;
+      if (key === last) return false;
+      const told = last !== null || now.work.replace(/,/g, "") !== "";
+      last = key;
+      if (told) emit(build());
+      return told;
+    } catch { log("desk_activity_error", {}); return false; }
+  };
+}
 export function createInventoryCache({ build, key, now, ttl = PROBE_BODY_MS }) {
   let held = null, builds = 0;
   return {

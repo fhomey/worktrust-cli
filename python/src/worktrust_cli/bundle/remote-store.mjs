@@ -160,6 +160,14 @@ export const DEFAULT_SETTINGS = Object.freeze({ v: 1, enabled: false, paused: nu
 export const webOf = (settings) => ({ search: settings?.web_search !== false, fetch: settings?.web_fetch === "off" ? "off" : "ask" });
 export const loadSettings = () => ({ ...DEFAULT_SETTINGS, ...(readJson("settings.json") ?? {}) });
 export const saveSettings = (settings) => writeJson("settings.json", { ...DEFAULT_SETTINGS, ...settings });
+/**
+ * SHARING BY CLAUDE CODE SESSIONS (CLI 0.11.30; owner, 2026-12-04), in its own file (0600) so no settings write can race it back:
+ * `on` (null: never typed, which is on), the folders hidden from it at the keyboard (canonical paths), and whether the one notice
+ * after the update was said. Written by remote-projects-cli.mjs alone (check-remote-cli rule K); remote-projects.mjs reads it.
+ */
+export const AUTO_FILE = "auto-projects.json";
+export const loadAutoShare = () => { const k = readJson(AUTO_FILE) ?? {}; return { on: typeof k.on === "boolean" ? k.on : null, hidden: Array.isArray(k.hidden) ? k.hidden.filter((p) => typeof p === "string" && /^([A-Za-z]:)?[\\/]/.test(p)).slice(0, 200) : [], told: k.told === true }; };
+export const saveAutoShare = (change) => writeJson(AUTO_FILE, { v: 1, ...loadAutoShare(), ...change });
 
 export const loadPhones = () => ({ pending: [], confirmed: [], removed: [], ...(readJson("phones.json") ?? {}) });
 export const savePhones = (phones) => { const before = loadPhones(); writeJson("phones.json", phones); try { trackDevices(before, phones); } catch { /* the history is a record, never a reason a link fails */ } };

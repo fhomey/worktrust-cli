@@ -55,7 +55,7 @@ import { pipelineState, projectReviewHash, readProjectFile } from "./remote-pipe
 import { openJournal } from "./remote-journal.mjs";
 import { deskReadOf, loadPreviewGrants, savePreviewGrants, loadDeskMarks, loadPipelineReviews, loadRoots, remotePath, saveDeskMarks, savePipelineReviews } from "./remote-store.mjs";
 import { switchesAtLink, switchesOffLines } from "./remote-read-along.mjs"; import { codeGuard, headlessLines } from "./remote-headless.mjs"; import { alwaysCommand, alwaysLine, alwaysState } from "./remote-always.mjs"; import { deskSteerCommand, withdrawInboxes } from "./remote-desk-steer.mjs"; import { uninstallSteerMod } from "./remote-steer-mod.mjs"; import { voiceCommand, voiceLine } from "./remote-voice.mjs"; import { awakeCommand, awakeLines } from "./remote-awake.mjs"; import { ownCard } from "./remote-wake.mjs"; // CLI 0.11.25: Stay reachable and Wake-on-LAN (docs/remote-agents/WAKE.md)
-import { rootLabel } from "./remote-projects.mjs"; import { defaultRootCommand, offerDefaultRoot } from "./remote-default-root.mjs"; import { adminCommand, deskHistoryCommand, deskReadLine, keptReaders, readAlongCommand, allowedModes, applySettingsChange, askMacFolderAccess, folderCheck, modesCommand } from "./remote-settings.mjs"; import { webCommand } from "./remote-web.mjs";
+import { rootLabel } from "./remote-projects.mjs"; import { autoNotice, projectsCommand } from "./remote-projects-cli.mjs"; import { defaultRootCommand, offerDefaultRoot } from "./remote-default-root.mjs"; import { adminCommand, deskHistoryCommand, deskReadLine, keptReaders, readAlongCommand, allowedModes, applySettingsChange, askMacFolderAccess, folderCheck, modesCommand } from "./remote-settings.mjs"; import { webCommand } from "./remote-web.mjs";
 import { CONFIRM, confirmYes } from "./remote-keyboard.mjs"; import { linkSetup } from "./remote-setup.mjs"; // owner, 2026-11-24: every confirmation takes y / yes / n / no
 import { turnOnFirst } from "./remote-keyboard.mjs"; // CLI 0.11.29: a command refused because Remote Agent is off asks to turn it on
 
@@ -123,7 +123,7 @@ async function linkAndGrant(io, ready = null) {
   for (const line of linkedSummary(await withName(phone))) io.say(line);
   const setup = linkSetup(io, phone.device_id), sio = { ...io, setup }; // CLI 0.11.26: every question below, mirrored on the phone that linked (remote-setup.mjs)
   try { switchesAtLink(sio); // CLI 0.11.26 (owner, 2026-11-25): read along, steering and voice ON, not asked; an off typed here stays off (remote-read-along.mjs)
-    await reachStep(sio, keyboardApply(sio)); await offerDefaultRoot(sio); } finally { setup?.end(); } // CLI 0.11.21: and the default folder for new projects, once, Enter is yes (remote-default-root.mjs)
+    autoNotice(sio, { at: "link" }); await reachStep(sio, keyboardApply(sio)); await offerDefaultRoot(sio); } finally { setup?.end(); } // CLI 0.11.21: and the default folder for new projects, once, Enter is yes (remote-default-root.mjs)
 }
 /** The keyboard's one door for the access step: applySettingsChange, then the macOS folder question; a refusal is said, not fatal. */
 const keyboardApply = (io) => async (change) => {
@@ -152,6 +152,7 @@ async function phones(io, rest) {
     if (!(await askTyped(`Is ${phone.fingerprint} the fingerprint your phone shows?`))) { io.say("  Not confirmed."); return; }
     savePhones({ ...list, pending: list.pending.filter((p) => p !== phone), confirmed: [...list.confirmed.filter((p) => p.fingerprint !== phone.fingerprint), { ...phone, how: "keyboard", confirmed_at: Date.now() }] });
     io.say(`  ✓ Confirmed: phone · ${phone.fingerprint}`);
+    autoNotice(io, { at: "link" }); // CLI 0.11.30: sharing by sessions said with the block below (remote-projects-cli.mjs)
     return void switchesAtLink(io); // a phone confirmed at this keyboard: the same three on, the same block
   }
   if (rest[0] === "allow-endorse") {
@@ -189,13 +190,6 @@ async function settingsChange(io, change) {
   if (!done.ok) io.fail(done.reason);
   io.say(`  ✓ ${done.message}`);
   if (done.paths && !io.has("no-folder-check")) await askMacFolderAccess(io, done.paths);
-}
-
-function projects(io, rest) {
-  const list = loadProjects();
-  if (rest[0] === "add" || rest[0] === "remove") return settingsChange(io, { what: "projects", [rest[0]]: rest[1] ?? "" });
-  io.say(`  Granted folders (${list.length}):`);
-  for (const p of list) io.say(`    ${p.path}  (${basename(p.path)})`);
 }
 
 /** `remote roots …`: where a phone may create a new project folder, added here at the keyboard only. */
@@ -278,6 +272,7 @@ export const remoteCommand = (args, io) => remoteDispatch(args, io); // every `w
 async function remoteDispatch(args, io) {
   const [sub = "help", ...rest] = args;
   if (remoteStopsHere(sub)) return guideToNode(io, ["remote", ...args], { connected: io.connected?.() }); // Node before 22.4: node-guide.mjs
+  if (!["run", "app", "web", "pair"].includes(sub) && loadSettings().enabled === true) autoNotice(io); // CLI 0.11.30: sharing by Claude Code sessions is on by default (after a self-update too); the first remote command a person runs on a computer with Remote Agent on says so once, unless a link said it (remote-projects-cli.mjs)
   if ((sub === "app" || sub === "web" || sub === "pair") && io.has("code")) codeGuard(io); // CLI 0.11.27: link a server, a person at a terminal only (remote-headless.mjs)
   if (sub === "app" || sub === "web") return approve(io, sub);
   if (await turnOnFirst(io, sub, rest, approve)) return;
@@ -295,7 +290,7 @@ async function remoteDispatch(args, io) {
   if (sub === "phones") return phones(io, rest);
   if (sub === "connections") return connectionsCommand(io);
   if (sub === "disconnect") return disconnectCommand(io, rest, askLine);
-  if (sub === "projects") return projects(io, rest);
+  if (sub === "projects") return projectsCommand(io, rest, settingsChange); // CLI 0.11.30: remote-projects-cli.mjs
   if (sub === "run") return (await import("./remote-run.mjs")).runDaemon({ say: io.say, version: io.version ?? null });
   if (sub === "pipeline") return pipeline(io, rest);
   if (sub === "roots") return roots(io, rest);

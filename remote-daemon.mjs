@@ -329,7 +329,7 @@ export function createDaemonCore(o) {
   }
 
   return {
-    emit, replay, receiveCommand, receiveHello, inventoryBody,
+    emit, replay, receiveCommand, receiveHello, inventoryBody, reads: { desk: () => peers.readsDesk(), activity: () => peers.readsActivity() }, // reads: what the phones asked of the desk (remote-run.mjs's cheap reach stamp, CLI 0.11.30)
     /** `to`: the release it moves to, or null. → whether a phone was told (none reads `cli`, or nothing changed: nothing sent). */
     announceRestart(to) {
       const next = to === false ? null : { to: P.CLI_RELEASE.test(to ?? "") ? to : null, at: o.now() };

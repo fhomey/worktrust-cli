@@ -2,6 +2,26 @@
 
 The WorkTrust CLI, newest first. What the tool is and how to use it: [README.md](README.md).
 
+## 0.11.33: a post-quantum channel to your phone, and nothing sent on the old one meanwhile
+
+**Your phone's link holds against tomorrow's computers too.** On Node.js 24.7 or later, this computer now offers your phone a
+channel whose keys combine the classic key exchange with ML-KEM-768, the post-quantum method NIST published as FIPS 203. A
+recording of that traffic made today cannot be opened later by a quantum computer. A phone that can do it (the iPhone app on
+iOS 26, from the build that brings it) moves to this channel by itself the first time it connects, and from then on accepts
+nothing weaker from this computer. Other phones, browsers, and this computer on an older Node keep the channel they had. The
+Python package's own Node does not offer it yet.
+
+**Nothing is sent before the stronger channel stands.** While a phone moves to the post-quantum channel, this computer sends it
+nothing on the classic one: not the list of agents and projects, not a status. An older phone asks for that list as soon as it
+connects and gets it at once, as before.
+
+**A reason, not "refused", when this computer lost it.** If this computer runs again on a Node.js without ML-KEM-768 (before
+24.7) while your phone already uses the post-quantum channel with it, your phone now says that this computer needs Node.js 24.7
+or later, or that you can disconnect it and pair it again. It never falls back to the classic channel by itself. This terminal
+says it too, once per phone.
+
+**Nothing else changed.** What is measured, pairing and what a phone may send are as before.
+
 ## 0.11.32: a calm `remote status`, and whether each phone can use what this computer offers
 
 **One screen, quieter.** `npx worktrust remote status` now shows this computer's link, its service and the version it runs in a

@@ -13,12 +13,11 @@
 import { basename } from "node:path";
 import * as P from "./remote-protocol.mjs";
 import { confirmedFingerprints, controllerKeys, defaultRootOf, deskReadOf, loadChannels, loadEndorsements, loadPhones, loadProjects, loadRoots, loadSettings, readJson, saveChannels, saveEndorsements, savePhones, saveProjects, saveSettings, writeJson } from "./remote-store.mjs"; import { keptSetup } from "./remote-setup.mjs"; // CLI 0.11.26: the linking flow's steps, for the phone that just linked
-import { acceptEndorsement } from "./remote-endorse.mjs";
-import { createProject, rootLabel, sessionProjects, worktreeMain } from "./remote-projects.mjs";
+import { acceptEndorsement } from "./remote-endorse.mjs"; import { createProject, rootLabel, sessionProjects, worktreeMain } from "./remote-projects.mjs";
 import { agentOptionsOf } from "./remote-inventory.mjs";
 import { allowedModes, applySettingsChange } from "./remote-settings.mjs";
 import { adminInventory } from "./remote-admin.mjs";
-import { createInventoryCache, createPeers, createQuietChannels, PROBE_STALE_ON, probeKey } from "./remote-peers.mjs"; import { createNotices, projectNameOf } from "./remote-notices.mjs";
+import { createInventoryCache, createPeers, createQuietChannels, PROBE_STALE_ON, probeKey, upgradeOf, waitsForCommand } from "./remote-peers.mjs"; import { createNotices, projectNameOf } from "./remote-notices.mjs";
 import { createCatchUp } from "./remote-catch-up.mjs";
 import { createHistory } from "./remote-history.mjs"; import { createDeskTasks } from "./remote-desk-activity.mjs";
 import { createDeskSteer, withOrigins } from "./remote-desk-steer.mjs"; import { steerModInstalled } from "./remote-steer-mod.mjs"; import { createVoice, voiceOff } from "./remote-voice.mjs"; import { countPairTry } from "./remote-headless.mjs"; import { notePhoneApp } from "./remote-phone-app.mjs"; // CLI 0.11.27: a phone's own build (inventory.get `app_build`)
@@ -30,10 +29,10 @@ const NEW_SESSIONS = new Set(["agent.start", "release.start"]);
 const KEEP_REMOVED = 20, MAX_PENDING_PHONES = 10;
 
 export function createDaemonCore(o) {
-  // o: { local, issuerKeys, journal, now, random, send(frame, { replayed }), room?() (the pacer, remote-pace.mjs), inventory(refresh), log(kind, fields), sessions?, approvals?, health?(), version? (this release: device.inventory `cli`), wake? ({ handle, inventory }, remote-wake.mjs), mail? (remote-mail.mjs, MAIL.md: every mail.* / personal.* command, answered transient for the asker) }
+  // o: { local, issuerKeys, journal, now, random, send(frame, { replayed }), room?() (the pacer, remote-pace.mjs), inventory(refresh), log(kind, fields), sessions?, approvals?, health?(), version? (this release: device.inventory `cli`), wake? ({ handle, inventory }, remote-wake.mjs), mail? (remote-mail.mjs, MAIL.md: every mail.* / personal.* command, answered transient for the asker), kem? (this Node's ML-KEM-768 when absent; null: a computer without it, the tests) }
   const channels = new Map(loadChannels().map((c) => [c.channel_id, c]));
   const confirmed = () => new Set([...confirmedFingerprints(loadPhones()), ...voice.fingerprints()]); // a channel stays while its peer is confirmed here: a phone or browser at this keyboard, or (CLI 0.11.21) a voice key one of them enrolled
-  const self = o.local.claims.device_id, persist = () => saveChannels([...channels.values()]);
+  const self = o.local.claims.device_id, persist = () => saveChannels([...channels.values()]), kem = o.kem === undefined ? P.systemMlKem768 : o.kem;
   let sessions = null, approvals = o.approvals ?? null, releases = null;
 
   const peers = createPeers({ voiceOf: (phone) => voice.enrolledFor(phone), voiceKey: (peer) => voice.isVoice(peer) }); // what each phone asked to read, and what is sealed for it (remote-peers.mjs); a browser reads along since 0.11.20 (its key reaches the relay only after its Remote PIN)
@@ -56,7 +55,7 @@ export function createDaemonCore(o) {
     for (const [id, channel] of channels) {
       if (!confirmed().has(channel.peer_fingerprint)) { channels.delete(id); continue; } // a revoked phone hears nothing
       if (only !== null && channel.peer_device_id !== only) continue;
-      if (quiet.skip(channel, record)) continue; // CLI 0.11.22: a channel the gateway forgot, or a silent peer's transient lane
+      if (quiet.skip(channel, record) || waitsForCommand(channel)) continue; // CLI 0.11.22: a channel the gateway forgot, or a silent peer's transient lane; CLI 0.11.33: a version 1 channel a hybrid one may replace, until its phone's first command (remote-peers.mjs upgradeOf)
       const voiced = voice.gate(channel, record); // a voice key hears its own receipts alone, and its channel ends with its last one (remote-voice.mjs)
       if (voiced === "drop") { channels.delete(id); continue; } if (voiced === "skip") continue;
       try { // one body the seal cannot take (review 2026-11-21, P2-2: half an emoji, canonicalBytes throws) is logged and skipped, never the end of every later inventory
@@ -306,7 +305,7 @@ export function createDaemonCore(o) {
     if (!inspected.ok) return o.log("hello_refused", { code: inspected.code });
     const invite = readJson("invite.json");
     const live = invite && !invite.used && invite.e * 1000 > o.now() ? invite : null;
-    const accepted = P.acceptHello({ self: o.local, hello, issuerKeys: o.issuerKeys, now: o.now(), random: o.random, knownChannels: new Set(channels.keys()), confirmedPhones: confirmedFingerprints(loadPhones()), confirmedVoice: voice.fingerprints(), ...(live ? { psk: P.pairingPsk(live.s) } : {}) });
+    const accepted = P.acceptHello({ self: o.local, hello, issuerKeys: o.issuerKeys, now: o.now(), random: o.random, knownChannels: new Set(channels.keys()), confirmedPhones: confirmedFingerprints(loadPhones()), confirmedVoice: voice.fingerprints(), ...(live ? { psk: P.pairingPsk(live.s) } : {}), kem }); // 2026-12-05: with this Node's ML-KEM-768 the computer offers the hybrid handshake (protocol version 2, docs/POST-QUANTUM.md); a phone that offers 1 alone still meets it on 1
     const phones = loadPhones();
     const phone = { device_id: inspected.value.phone.device_id, fingerprint: inspected.value.fingerprint, ed25519_pub: inspected.value.phone.ed25519_pub, x25519_pub: inspected.value.phone.x25519_pub };
     if (!accepted.ok) {
@@ -315,6 +314,7 @@ export function createDaemonCore(o) {
       }
       countPairTry(live, hello, accepted.code, o.now()); return o.log("hello_refused", { code: accepted.code }); // CLI 0.11.27: wrong proofs spend the invite at PAIR_TRIES
     }
+    const upgrade = upgradeOf(accepted.value.channel, inspected.value.hello, kem); if (upgrade === "classic_only") { o.send({ frame: "welcome", welcome: accepted.value.welcome }); return o.log("hello_classic", { code: "classic_only", phone: phone.device_id, node: process.versions.node }); } // CLI 0.11.33 (remote-peers.mjs): a phone that offered 2 to a computer that lost ML-KEM gets the signed welcome listing 1 alone, its reason, and nothing more
     if (accepted.value.phone.kind === "voice" && !voice.fresh(accepted.value.phone)) return o.log("hello_refused", { code: "stale_binding" }); if (accepted.value.paired) { // voice audit P2-1: an older binding than the newest seen for that key is refused
       // Spent before the welcome leaves: an invite pairs one phone, once.
       writeJson("invite.json", { ...live, used: true, used_at: o.now(), used_by: phone.fingerprint });
@@ -323,9 +323,9 @@ export function createDaemonCore(o) {
     const spoken = accepted.value.phone.kind === "voice"; // a voice key: its one short channel, no inventory, no last seen (CLI 0.11.21). Last seen (0.11.7, `remote connections`): the moment this phone last opened a channel, kept on this computer only
     if (spoken) voice.opened(accepted.value.phone); else { const now = loadPhones(); savePhones({ ...now, confirmed: now.confirmed.map((p) => (p.fingerprint === phone.fingerprint ? { ...p, seen_at: o.now(), ...(P.CLI_RELEASE.test(o.version ?? "") ? { seen_cli: o.version } : {}) } : p)) }); } // seen_cli (2026-12-05): the release that heard it, so `remote status` says "not seen since the update" until it is heard again
     for (const [id, c] of channels) if (c.peer_device_id === phone.device_id) { channels.delete(id); quiet.drop(id); }
-    channels.set(accepted.value.channel.channel_id, accepted.value.channel); quiet.heard(accepted.value.channel.channel_id); persist();
+    channels.set(accepted.value.channel.channel_id, upgrade === "provisional" ? { ...accepted.value.channel, provisional: true } : accepted.value.channel); quiet.heard(accepted.value.channel.channel_id); persist();
     o.send({ frame: "welcome", welcome: accepted.value.welcome });
-    if (!spoken) emit(null, "device.inventory", inventoryBody(false));
+    if (!spoken && upgrade === "live") emit(null, "device.inventory", inventoryBody(false)); // a provisional channel's phone asks for it with its first command
   }
 
   return {
@@ -344,7 +344,7 @@ export function createDaemonCore(o) {
     peerRevoked(event) { return dropPhone(event.device_id, event.reason === "unpaired" ? "phone" : "revoked"); }, // the gateway's device.revoked: a phone this computer will no longer hear from
     attach(s, a, r = null) { sessions = s; approvals = a; releases = r; },
     controllers: () => controllerKeys(loadPhones()),
-    phoneOnline: () => channels.size > 0 && (o.online?.() ?? true),
+    phoneOnline: () => [...channels.values()].some((c) => !waitsForCommand(c)) && (o.online?.() ?? true), // a channel waiting for its phone's first command is no phone (approvals deny)
     channels: () => [...channels.values()], deskProject: (ref, sender) => steer.deskProject(ref, sender), // a desk session's files go to its own granted project (owner, 2026-11-26; remote-attachments.mjs)
   };
 }

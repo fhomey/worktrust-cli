@@ -1,5 +1,5 @@
 {
-  "version": "0.11.32",
+  "version": "0.11.33",
   "files": {
     "chat-exports.mjs": "f026c5a063f62c22ba6f25474a9d9fdbb6074beebbfe1faff2a876c437a1a000",
     "claude-mod.mjs": "02d86b0cdddf39879efc5194c0a5be6b41456faedec28963dc123a4e88dc3942",
@@ -53,7 +53,7 @@
     "remote-codex-events.mjs": "58657d6070a50c837737cb85f5a1eaf9c2cbc4e1adfe3e970748ab3b2af94631",
     "remote-connections.mjs": "c2bb1645314d635703bd4157acd364158cca2091019a3b26281d264945b59f82",
     "remote-countdown.mjs": "b1020c59fcae3cbf6c355976b2a5ef80a3476ffadcd9949e8e884bedfd1efa06",
-    "remote-daemon.mjs": "28ce11e17e70785c3a8edb0615ca0a02fd3ea0e74b94ebbace1fbce2fe52760b",
+    "remote-daemon.mjs": "e6fbbf5a34269481fabc74d7ad33734c0e8297ea97120df416637860ed48659c",
     "remote-default-root.mjs": "943e81e0edc8eedfbc526fe4c5a62b946a5ff53ff6d552d6599a96ec9fbc6c32",
     "remote-desk-activity.mjs": "53658ecf808080b1318e9ff6f644d070f9ad34c8cd497b746d30a413daa57b8d",
     "remote-desk-sessions.mjs": "c77820839df38d2c316bccf54b0855ba741cea7b08f8d1594cf5984c6235cd0c",
@@ -104,7 +104,7 @@
     "remote-opencode-session.mjs": "681b201d833a7d7d025122b3a79663bcdc0a989aefd39d8018a28113d8810caf",
     "remote-pace.mjs": "fa67a2a2ecac6233f0952852464602a7be875449e07f7d7e69ec45c392faea39",
     "remote-pairing.mjs": "8aa86efa6b2c8f666132bdaa839ccd8e924d878a38a2b39a4f65584498b75b6c",
-    "remote-peers.mjs": "92582b6479973a6e291137ef86d3ac62786f520b899d013a72cc6d448a12ca75",
+    "remote-peers.mjs": "723a648927a36777eb51de6139c56635b925bd5fa0a2aea48b12f2375bb1ee95",
     "remote-phone-app.mjs": "362aca188946688f58ca43e33f1ca55ecef6b33ab9d46de4169910ee17fe9aca",
     "remote-pipeline-config.mjs": "00cde6a61ce21144c51ac56fce42fee159aa9dba6586218a7ea790ce4a6bd40b",
     "remote-pipeline-parsers.mjs": "43ca0d332d7bc883c4759a754a555815ae5dfe133446b91ba9f2e48a350fa20f",
@@ -113,12 +113,12 @@
     "remote-preview.mjs": "fe504ad6f83dcb4a4ebdcc018686a9a5a900c47cdf8c45b75e7d02e2f3056155",
     "remote-projects-cli.mjs": "6aea8dbb756c4ca1ac9b84c7e2f61b649baede3a285d19103b8bb51ffb314ea7",
     "remote-projects.mjs": "07e3632950d6dbbc4b7b6fc637f6b02dd6f2e957272a32be02ee7df1ae9b9e16",
-    "remote-protocol.mjs": "49b053cc07fdaa6390b5dfc2dc99999541ece1847c16077d890a30f8e2a160ab",
+    "remote-protocol.mjs": "78e0024b3b5e984a86ce2ece5d1464af7237675cd98048996ad86ee30e5f65e5",
     "remote-qr.mjs": "b32d236279e70ec41692fd1ef6887e3aeed7897db4aec13b101c458a0ed26c01",
     "remote-read-along.mjs": "9c90c1717514eb024c656302818442058f7b973e23c668725800e5520f4e4986",
     "remote-release-plans.mjs": "11884a62b7d6dcccb5e154a26603bdf650f7b40f946329fb174d8c13729bec74",
     "remote-releases.mjs": "fb08b72593ea00013c8b679e0c0d7dee95b0fd7cc5fd31b80ac575d0e340927d",
-    "remote-run.mjs": "5dc68c8d925e74d9bfda4122c97628f05e1e2bfcacf91dbffde47c1ab1d61b4f",
+    "remote-run.mjs": "691d06fb1b3dc51979a484b74c4f6ae3effc59a55b5429822f974c843697fc8e",
     "remote-screen-approvals.mjs": "c43ab286d36a38d17639d155782ffa017f1a9b6806a09b82ed0142a1290b6000",
     "remote-screen-push.mjs": "4ee8bd48d24b2c87581e9f33d8354a86381f7febd82f89ed509a7a87c1442608",
     "remote-screen-states.mjs": "7c3c86a584bebf52461f3cab39c05ea2a13910061704d48fc622956e842940f7",
@@ -153,6 +153,6 @@
     "stretch-evidence.mjs": "5f5667b92adf11b1a5a6330a0f26dd6db73d56fe60823d9a5246dab71d27d380",
     "transcript-readers.mjs": "3dfdd9d2189063f24dbd5c2abec6bb21e2bb36f22b89d0d84282e12216022670",
     "worktrust-launch.mjs": "84801bd29d472d48188c126b9ebe3989a3132b54e13cc4fe534ff7c383a294ee",
-    "worktrust.mjs": "9e994224fbfd26b98184617251083e47618956ef898198de45ccacb9107714f5"
+    "worktrust.mjs": "7048fc28aeea3569a71166f662dc974ec6e0d634c96a55762ab72fa7125e1a19"
   }
 }

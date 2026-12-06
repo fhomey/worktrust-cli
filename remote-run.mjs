@@ -36,7 +36,7 @@ import { createLivePreview } from "./remote-live-preview.mjs";
 import { SETTING_WORDS } from "./remote-admin.mjs";
 import { appendPipelineMark } from "./remote-steered.mjs";
 import { createDaemonCore } from "./remote-daemon.mjs";
-import { createDesk } from "./remote-desk-sessions.mjs"; import { createInventoryWatch, INVENTORY_WATCH_MS, inventoryStamp } from "./remote-peers.mjs";
+import { createDesk } from "./remote-desk-sessions.mjs"; import { classicOnlyLine, createInventoryWatch, INVENTORY_WATCH_MS, inventoryStamp } from "./remote-peers.mjs";
 import { connectGateway, gatewayLine, keepGatewayState, keptGatewayState, webSocketAvailable } from "./remote-transport.mjs";
 import { createHealthMonitor, fixtureReaders, HEALTH_REFUSAL, healthLine, keepHealth } from "./remote-health.mjs";
 import { createHandover, daemonBusy, holdDuring, ownLauncher, restartAsked } from "./remote-service.mjs"; import { keepLink } from "./remote-service-restart.mjs"; import { setupStamp } from "./remote-setup.mjs"; // 0.11.26: link.json, connected or offline since when (update and `remote status` read it)
@@ -48,11 +48,12 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const log = (kind, fields = {}) => process.stderr.write(`${JSON.stringify({ at: new Date().toISOString(), kind, ...fields })}\n`);
 // A browser a phone added (2026-11-09, remote-endorse.mjs) is said in words too, so it is never news only in a JSON line.
 // WHO READS ALONG NOW, for `remote status` (0.11.19, review P3-6): kept from the follow's own start and end lines, by ids, never a word of a session.
-const readers = new Map();
+const readers = new Map(), classicSaid = new Set(); // classicSaid (CLI 0.11.33): the phones told once per run that this Node lost the post-quantum channel
 const notice = (kind, fields) => {
   if (kind === "read_along") { if (fields.on) readers.set(fields.phone, { phone: fields.phone, project_id: fields.project_id, since: Date.now() }); else readers.delete(fields.phone); keepReaders([...readers.values()]); }
   if (kind === "browser_endorsed") process.stderr.write(`  ! A browser was added by your phone ${fields.by}: ${fields.fingerprint}. See or remove it: npx worktrust remote phones\n`);
   // Part B: a change approved in the app or on the web with the authenticator, signed by WorkTrust and verified here.
+  if (kind === "hello_classic" && !classicSaid.has(fields.phone)) { classicSaid.add(fields.phone); process.stderr.write(`${classicOnlyLine(fields.node)}\n`); } // a phone retries every reconnect: said once
   if (kind === "session_refused") process.stderr.write(`  ! A new session from a phone or browser was refused: ${HEALTH_REFUSAL}. Running sessions continue.\n`);
   if (kind === "read_along" && fields.why !== "refused") process.stderr.write(`${readAlongLine(fields)}\n`); // CLI 0.11.19: who reads along with a desk session, in which folder (never a word of it)
   if (kind === "settings_changed") process.stderr.write(`  ! ${SETTING_WORDS[fields.setting] ?? "a remote setting"} changed from ${fields.by}, approved there with your authenticator. To keep every change at this keyboard: npx worktrust remote admin off\n`);

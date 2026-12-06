@@ -35,6 +35,7 @@
  */
 import { deskBodyFor } from "./remote-desk-sessions.mjs";
 import { knownBrowser } from "./remote-store.mjs";
+import * as P from "./remote-protocol.mjs";
 
 /** CLI 0.11.21: `voiceOf(phone)` whether that phone's voice key is enrolled here; `voiceKey(peer)` whether the peer IS a voice key. */
 export function createPeers({ voiceOf = () => false, voiceKey = () => false, isBrowser = (peer) => knownBrowser(peer) } = {}) { // isBrowser (CLI 0.11.25): whether a peer is known as a browser (remote-store.mjs, fails closed: a peer not listed counts as one), so it never gets a wake card
@@ -143,6 +144,33 @@ export function createQuietChannels({ now, seenAt = () => null }) {
     skip: (channel, record) => forgotten.has(channel.channel_id) || (record.lane === "transient" && now() - heardAt(channel) > QUIET_AFTER_MS),
   };
 }
+
+/**
+ * A CLASSIC CHANNEL WAITS FOR ITS PHONE WHILE A HYBRID ONE MAY REPLACE IT (CLI 0.11.33; the pq-crypto boundary review, F2 and F5;
+ * docs/POST-QUANTUM.md, PROTOCOL.md "Version 2"). A phone that does not know yet that this computer speaks protocol version 2
+ * says hello on version 1; the signed welcome teaches it, and it replaces the channel with a hybrid one before it sends anything
+ * (remote-client hybrid.ts). Whatever the computer sealed on the version 1 channel meanwhile is a recording a quantum computer
+ * could open later, and a relay that drops the hybrid hello would keep it coming. So `upgradeOf` says, after an accepted hello:
+ *
+ *   live           a version 2 channel, or version 1 from a computer that offers 1 alone (nothing to wait for): as before
+ *   provisional    version 1 from a computer that offers 2: the channel is kept with `provisional: true` and nothing is sealed
+ *                  for it (`waitsForCommand`) until the phone's first command OPENS on it (its counter, receive.highest, moves
+ *                  past 0). An older phone, or one without ML-KEM, asks for the inventory after every handshake, so it is
+ *                  answered at once; an upgrading phone never sends a command there, and its hybrid hello replaces the channel.
+ *                  The mark is stored with the channel (remote-store.mjs keeps every field), so a restart keeps it waiting.
+ *   classic_only   the phone offered 2 (it learned here that this computer speaks it, so it accepts version 2 alone) and this
+ *                  computer cannot (its Node lost ML-KEM-768: before 24.7, or not on OpenSSL 3.5). The signed welcome, which
+ *                  lists 1 alone, is the computer's reason (the phone names it `classic_only`); no channel is kept, nothing is
+ *                  sealed, the phone's other channels stay, and the keyboard is told how to get version 2 back.
+ */
+export function upgradeOf(channel, hello, kem) {
+  if (channel.protocol_version !== P.CLASSIC_PROTOCOL_VERSION) return "live";
+  if (hello.versions.includes(P.HYBRID_PROTOCOL_VERSION)) return "classic_only";
+  return kem ? "provisional" : "live";
+}
+export const waitsForCommand = (channel) => channel.provisional === true && channel.receive.highest === 0;
+/** The keyboard's one line for `classic_only` (remote-run.mjs), with this Node's version: never a key, never a word of a phone's. */
+export const classicOnlyLine = (node) => `  ! A phone asked for the post-quantum channel, and this Node (${node}) has no ML-KEM-768. Update Node.js to 24.7 or later; until then that phone cannot connect (or disconnect it there and pair it again).`;
 
 /**
  * A BURST OF PROBES, ONE BODY (CLI 0.11.27; owner, 2026-11-26: build 38 told him to update a computer on 0.11.26). A phone asks

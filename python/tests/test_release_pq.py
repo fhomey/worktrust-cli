@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from Cryptodome.PublicKey import ECC
 
 PACKAGE = Path(__file__).resolve().parents[1]
@@ -181,11 +182,25 @@ class ReleasePostQuantumTests(unittest.TestCase):
         self.assertIn("RELEASE_UNTRUSTED_PQ_SIGNING_KEY", sign(self.pq_roots, ["--pq-signer", str(SIGNER), "--pq-key-file", str(other_file)]).stderr)
 
     def test_python_bootstrap_holds_the_half_once_pinned(self):
-        root = self.root / "worktrust_cli"; root.mkdir()
-        source = (PACKAGE / "src/worktrust_cli/_release.py").read_text()
+        self.bootstrap_holds_the_half("worktrust_cli")
+
+    def test_the_bootstrap_fixture_is_the_signed_bytes_where_text_files_get_crlf(self):
+        """WINDOWS WRITES A TEXT FILE WITH CRLF (and reads one in the machine's own code page): a fixture written as text is
+        then not the bytes that were signed, and the bootstrap rightly answers PACKAGE_FILE_CHANGED (the mirror's win-arm64
+        job, 2026-12-09, the one platform whose Node has ML-DSA). Here every text write is given Windows' line ends, on
+        any machine: what is signed must be what is on disk, so it is written as bytes."""
+        def as_windows(path, data, encoding=None, errors=None, newline=None):
+            with open(path, "w", encoding=encoding or "cp1252", errors=errors, newline="\r\n" if newline is None else newline) as file:
+                return file.write(data)
+        with mock.patch.object(Path, "write_text", as_windows):
+            self.bootstrap_holds_the_half("worktrust_cli_crlf")
+
+    def bootstrap_holds_the_half(self, name):
+        root = self.root / name; root.mkdir()
+        source = (PACKAGE / "src/worktrust_cli/_release.py").read_bytes().decode("utf-8")
         source = re.sub(r"^RELEASE_KEYS = .*  # GENERATED_RELEASE_KEYS$", lambda _: "RELEASE_KEYS = " + json.dumps(self.roots) + "  # GENERATED_RELEASE_KEYS", source, flags=re.M)
         source = re.sub(r"^RELEASE_PQ_KEYS = .*  # GENERATED_RELEASE_PQ_KEYS$", lambda _: "RELEASE_PQ_KEYS = " + json.dumps(self.pq_roots) + "  # GENERATED_RELEASE_PQ_KEYS", source, flags=re.M)
-        (root / "_release.py").write_text(source)
+        (root / "_release.py").write_bytes(source.encode("utf-8"))  # the bytes that are signed below, never a text write
         files = {"_release.py": source.encode(), "bundle/worktrust.mjs": f'const CLI_VERSION = "{self.version}";'.encode()}
         (root / "bundle").mkdir(); (root / "bundle/worktrust.mjs").write_bytes(files["bundle/worktrust.mjs"])
         signer.sign_package(files, "", "python", self.version, self.key, self.pq)

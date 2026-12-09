@@ -5,6 +5,8 @@ import { createHash, createPublicKey, verify, randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, mkdirSync, writeFileSync, renameSync, rmSync, constants, openSync, closeSync, fstatSync, fchmodSync, readSync, fsyncSync } from 'node:fs';
 import { join, dirname, basename, isAbsolute } from 'node:path';
 
+/** The ML-DSA-65 release keys (FIPS 204), SPKI PEM by the SHA-256 of their DER; empty until the owner pins one. */
+const RELEASE_PQ_KEYS = {}; // GENERATED_RELEASE_PQ_KEYS
 const RELEASE_KEYS = {"608168ccdef72562fc91f9c0f9f2c2d6876bece7f7362cb545b818f7947da6b5":"-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAxe/h8yLe+e4iKYSx/2lzS7MgHIgzM+mi1XjofW1VKo4=\n-----END PUBLIC KEY-----\n"}; // GENERATED_RELEASE_KEYS
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const canonical = value => {
@@ -35,6 +37,30 @@ function filesIn(root, prefix = '') {
     return stat.isDirectory() ? filesIn(path, prefix + name + '/') : [prefix + name];
   });
 }
+/**
+ * THE POST-QUANTUM HALF OF A RELEASE (0.11.34, owner 2026-12-08; docs/POST-QUANTUM.md "The CLI"). Beside each signed manifest
+ * (package-release.json, engine-release.json) a release signed with an ML-DSA-65 key carries <name>-pq.json: {keyId,
+ * signature} over `worktrust:package-pq:1\n` and the canonical payload WITHOUT the half's own file entry (an npm or Python
+ * manifest lists every file, the half included, so a verifier that predates it still accepts the release). Both must
+ * verify: a verifier that pins an ML-DSA key refuses a release without the half, with a half by an unpinned key, and with a
+ * bent one. A verifier that pins none (every release before the owner adds the key) leaves the half to the next one; a Node
+ * without ML-DSA (before 24.6) checks the half's shape and its pinned key, and verifies Ed25519 alone, as today.
+ */
+const ML_DSA_65_SPKI = Buffer.from('308207b2300b0609608648016503040312038207a100', 'hex');
+const mlDsaHere = () => { try { return createPublicKey({ key: Buffer.concat([ML_DSA_65_SPKI, Buffer.alloc(1952, 1)]), format: 'der', type: 'spki' }).asymmetricKeyType === 'ml-dsa-65'; } catch { return false; } };
+function verifyPostQuantum(root, name, payload) {
+  if (!Object.keys(RELEASE_PQ_KEYS).length) return false;
+  const path = join(root, name);
+  if (!existsSync(path) || regular(path).size > 65536) throw Error('PACKAGE_UNTRUSTED_SIGNATURE');
+  const half = JSON.parse(readFileSync(path, 'utf8'));
+  if (!exact(half, ['keyId', 'signature']) || !Object.hasOwn(RELEASE_PQ_KEYS, half.keyId) || !/^[A-Za-z0-9_-]{4412}$/.test(half.signature)) throw Error('PACKAGE_UNTRUSTED_SIGNATURE');
+  if (!mlDsaHere()) return false;
+  const key = createPublicKey(RELEASE_PQ_KEYS[half.keyId]);
+  const files = Object.fromEntries(Object.entries(payload.files).filter(([file]) => file !== name));
+  if (key.asymmetricKeyType !== 'ml-dsa-65' || hash(key.export({ format: 'der', type: 'spki' })) !== half.keyId
+    || !verify(null, Buffer.from('worktrust:package-pq:1\n' + canonical({ ...payload, files })), key, Buffer.from(half.signature, 'base64url'))) throw Error('PACKAGE_UNTRUSTED_SIGNATURE');
+  return true;
+}
 function verifyPackage(root, kind = 'npm') {
   const signatureName = kind === 'engine' ? 'engine-release.json' : 'package-release.json';
   const path = join(root, signatureName);
@@ -47,6 +73,7 @@ function verifyPackage(root, kind = 'npm') {
   const m = signed.payload;
   if (!exact(m, ['format', 'kind', 'version', 'files']) || m.format !== 'worktrust-package/1' || m.kind !== kind || !/^\d+\.\d+\.\d+$/.test(m.version)
     || !m.files || Array.isArray(m.files) || typeof m.files !== 'object' || Object.keys(m.files).length > 2000 || !Object.hasOwn(m.files, kind === 'python' ? 'bundle/worktrust.mjs' : 'worktrust.mjs')) throw Error('PACKAGE_INVALID_MANIFEST');
+  const postQuantum = verifyPostQuantum(root, signatureName.replace(/\.json$/, '-pq.json'), m);
   const expected = Object.keys(m.files).sort();
   for (const name of expected) {
     if (!safe(name) || name === signatureName || !/^[a-f0-9]{64}$/.test(m.files[name])) throw Error('PACKAGE_INVALID_MANIFEST');
@@ -58,7 +85,7 @@ function verifyPackage(root, kind = 'npm') {
   const found = filesIn(root).filter(name => (kind !== 'python' || !name.split('/').includes('__pycache__')) && name !== signatureName && (kind !== 'engine' || name.endsWith('.mjs'))).sort();
   if (JSON.stringify(found) !== JSON.stringify(expected)) throw Error('PACKAGE_FILE_LIST_CHANGED');
   if (/const CLI_VERSION = "([^"]+)";/.exec(readFileSync(join(root, kind === 'python' ? 'bundle/worktrust.mjs' : 'worktrust.mjs'), 'utf8'))?.[1] !== m.version) throw Error('PACKAGE_VERSION_MISMATCH');
-  return { manifest: m, identity: hash(readFileSync(path)), signatureName };
+  return { manifest: m, identity: hash(readFileSync(path)), signatureName, postQuantum };
 }
 function installSignedPackage(source, home) {
   const checked = verifyPackage(source), store = join(home, 'verified');
@@ -162,6 +189,12 @@ function createPrivateFile(file, bytes) {
 
 import { fileURLToPath } from 'node:url';
 const root = dirname(fileURLToPath(import.meta.url));
+const packageFailure = (error) => {
+  const category = /^PACKAGE_[A-Z_]+$/.test(error?.message) ? error.message : 'PACKAGE_VERIFICATION_FAILED';
+  process.stderr.write(`worktrust: ${category}. Execution stopped; reinstall an official WorkTrust release.\n`);
+  process.exitCode = 1;
+};
+let verified = null;
 try {
   verifyPackage(root, existsSync(join(root, 'package.json')) ? 'npm' : 'engine');
   Object.defineProperty(globalThis, Symbol.for('worktrust.verifiedReleaseRoot'), { value: root });
@@ -170,9 +203,22 @@ try {
   if (!['worktrust.mjs', 'setup-mcp.mjs', 'log-session.mjs', 'count-behaviour.mjs', 'preserve.mjs'].includes(entry)) throw Error('PACKAGE_INVALID_ENTRY');
   if (internal) process.argv.splice(2, 2);
   process.argv[1] = join(root, entry);
-  await import('./' + entry);
-} catch (error) {
-  const category = /^PACKAGE_[A-Z_]+$/.test(error.message) ? error.message : 'PACKAGE_VERIFICATION_FAILED';
-  process.stderr.write(`worktrust: ${category}. Execution stopped; reinstall an official WorkTrust release.\n`);
-  process.exitCode = 1;
+  verified = entry;
+} catch (error) { packageFailure(error); }
+// A RUNTIME ERROR IS NOT A VERIFICATION FAILURE (CLI 0.11.34; the owner's MacBook, 2026-12-08: a key-store error inside
+// `update` was printed as "PACKAGE_VERIFICATION_FAILED ... reinstall"). The package is verified above; what the verified code
+// throws is said as RUNTIME_ERROR with a short code that carries no content: an all-capitals code the CLI threw itself
+// (KEY_STORE_BUSY), a system call's code (ENOENT) or the error's class (TypeError), never its message, which can hold a path.
+// A PACKAGE_ code thrown while running (an installed copy failed its own check) stays a verification failure.
+if (verified) {
+  try { await import('./' + verified); }
+  catch (error) {
+    if (/^PACKAGE_[A-Z_]+$/.test(error?.message)) packageFailure(error);
+    else {
+      const code = /^[A-Z][A-Z0-9_]{2,40}$/.test(error?.message) ? error.message : /^E[A-Z0-9_]{2,30}$/.test(error?.code) ? error.code
+        : /^[A-Z][A-Za-z]{2,40}$/.test(error?.name) ? error.name : 'UNKNOWN';
+      process.stderr.write(`worktrust: RUNTIME_ERROR (${code}). The command stopped before it finished. Run it again; if it repeats, report this code.\n`);
+      process.exitCode = 1;
+    }
+  }
 }

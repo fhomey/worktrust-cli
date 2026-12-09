@@ -76,6 +76,8 @@ import { createInterface as lines } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const { moduleArgs, moduleExecutable, readPrivateFile, writePrivateFile } = await import("./package-integrity.mjs").catch(() => ({}));
+/** Who is at this keyboard, and the notice for AI agents (0.11.34, agent-guard.mjs; docs/AGENT-GUARD.md). Reads nothing when loaded. */
+const agentGuard = await import("./agent-guard.mjs").catch(() => null);
 
 const args = process.argv.slice(2);
 const VALUED = ["--name", "--origin", "--url", "--export", "--from-folder", "--gateway"];
@@ -83,7 +85,7 @@ const command = args.includes("--help") ? "help" : args.includes("--version") ? 
 const flag = (name) => { const at = args.indexOf(`--${name}`); return at >= 0 ? args[at + 1] : undefined; };
 const has = (name) => args.includes(`--${name}`);
 /** This CLI's version, said to the door so the app can tell which computer runs an old one (check-cli-package holds it equal to package.json). */
-const CLI_VERSION = "0.11.33";
+const CLI_VERSION = "0.11.34";
 /**
  * HOW THIS CLI MEASURES, AS A NUMBER OF ITS OWN (0.10.31; owner, 2026-10-28: 0.10.30 offered a re-measure it had no reason
  * to offer). Raised ONLY when what is measured changes: the timeline, the seconds, the tokens, the steering, the session
@@ -119,7 +121,7 @@ const ORIGIN = (flag("origin") ?? process.env.WORKTRUST_ORIGIN ?? "https://app.w
 const MCP = flag("url") ?? process.env.WORKTRUST_MCP_URL ?? `${ORIGIN}/api/mcp`;
 const HOME_DIR = join(homedir(), ".worktrust");
 const HERE = dirname(fileURLToPath(import.meta.url));
-const SCRIPTS = ["credential-store.mjs", "remote-protocol.mjs", "remote-store.mjs", "remote-policy.mjs", "remote-journal.mjs", "remote-steered.mjs", "remote-inventory.mjs", "remote-claude-events.mjs", "remote-claude-progress.mjs", "remote-attachments.mjs", "remote-preview.mjs", "remote-coalesce.mjs", "remote-steering.mjs", "remote-codex-events.mjs", "remote-adapter-codex.mjs", "remote-opencode-events.mjs", "remote-adapter-opencode.mjs", "remote-opencode-session.mjs", "remote-adapter-terminal.mjs", "remote-terminal-sessions.mjs", "remote-terminal-cli.mjs", "remote-screen-states.mjs", "remote-screen-approvals.mjs", "remote-screen-push.mjs", "remote-cdp.mjs", "remote-live-preview.mjs", "remote-projects.mjs", "remote-pipeline-config.mjs", "remote-pipeline-parsers.mjs", "remote-pipeline.mjs", "remote-releases.mjs", "remote-release-plans.mjs", "remote-adapter-claude-code.mjs", "remote-approval-bridge.mjs", "remote-approvals.mjs", "remote-sessions.mjs", "remote-session-list.mjs", "remote-desk-sessions.mjs", "remote-desk-activity.mjs", "remote-notices.mjs", "remote-pace.mjs", "remote-history.mjs", "remote-history-file.mjs", "remote-history-claude.mjs", "remote-history-journal.mjs", "remote-catch-up.mjs", "remote-turns.mjs", "remote-changes.mjs", "remote-endorse.mjs", "remote-daemon.mjs", "remote-transport.mjs", "remote-run.mjs", "remote-service.mjs", "remote-service-home.mjs", "remote-service-restart.mjs", "remote-awake.mjs", "remote-wake.mjs", "remote-wake-doors.mjs", "remote-launchers.mjs", "remote-pairing.mjs", "remote-qr.mjs", "remote-cli.mjs", "remote-agent-switch.mjs", "remote-settings.mjs", "folder-picker.mjs", "cli-menu.mjs", "cli-menu-remote.mjs", "cli-colour.mjs", "cli-stop.mjs", "cli-look.mjs", "node-guide.mjs", "remote-countdown.mjs", "remote-connections.mjs", "remote-device-history.mjs", "remote-admin.mjs", "remote-health.mjs", "remote-read-along.mjs", "remote-history-follow.mjs", "remote-history-mask.mjs", "remote-peers.mjs", "remote-steer-mod.mjs", "remote-desk-steer.mjs", "remote-voice.mjs", "remote-voice-speech.mjs", "remote-keyboard.mjs", "remote-default-root.mjs", "remote-projects-cli.mjs", "cli-menu-switches.mjs", "cli-menu-search.mjs", "remote-mail-files.mjs", "remote-mail-text.mjs", "remote-mail-index.mjs", "remote-mail-draft.mjs", "remote-mail-outbox.mjs", "remote-mail-vault.mjs", "remote-mail-graph.mjs", "remote-mail-sync.mjs", "remote-mail-templates.mjs", "remote-mail-compose.mjs", "remote-mail.mjs", "remote-mail-cli.mjs", "remote-mail-mime.mjs", "remote-mail-imap.mjs", "remote-mail-smtp.mjs", "remote-mail-imapbox.mjs", "remote-mail-attach.mjs", "remote-mail-signatures.mjs", "remote-mail-compose-door.mjs", "remote-mail-phone.mjs", "remote-setup.mjs", "remote-mail-stream.mjs", "remote-mail-instructions.mjs", "remote-instructions-door.mjs", "remote-mail-clean.mjs", "remote-mail-move.mjs", "remote-web.mjs", "remote-headless.mjs", "remote-phone-app.mjs", "remote-status.mjs", "remote-always.mjs", "remote-link.mjs", "credential-vault.mjs", "credential-vault-scripts.mjs", "credential-decoy.mjs", "history-outbox.mjs", "setup-mcp.mjs", "log-session.mjs", "count-behaviour.mjs", "transcript-readers.mjs", "session-readers.mjs", "session-databases.mjs", "session-local-models.mjs", "config-edits.mjs", "stretch-evidence.mjs", "chat-exports.mjs", "export-facts.mjs", "stack-rules.mjs", "runtime-install.mjs", "orchestration-contract.mjs", "orchestration-evidence.mjs", "orchestration-report.mjs", "claude-mod.mjs", "package-integrity.mjs", "worktrust-launch.mjs", "project-modes.mjs", "commit-rules.mjs", "git-commits.mjs", "self-update.mjs", "history-progress.mjs"];
+const SCRIPTS = ["credential-store.mjs", "remote-protocol.mjs", "remote-store.mjs", "remote-policy.mjs", "remote-journal.mjs", "remote-steered.mjs", "remote-inventory.mjs", "remote-claude-events.mjs", "remote-claude-progress.mjs", "remote-attachments.mjs", "remote-preview.mjs", "remote-coalesce.mjs", "remote-steering.mjs", "remote-codex-events.mjs", "remote-adapter-codex.mjs", "remote-opencode-events.mjs", "remote-adapter-opencode.mjs", "remote-opencode-session.mjs", "remote-adapter-terminal.mjs", "remote-terminal-sessions.mjs", "remote-terminal-cli.mjs", "remote-screen-states.mjs", "remote-screen-approvals.mjs", "remote-screen-push.mjs", "remote-cdp.mjs", "remote-live-preview.mjs", "remote-projects.mjs", "remote-pipeline-config.mjs", "remote-pipeline-parsers.mjs", "remote-pipeline.mjs", "remote-releases.mjs", "remote-release-plans.mjs", "remote-adapter-claude-code.mjs", "remote-approval-bridge.mjs", "remote-approvals.mjs", "remote-sessions.mjs", "remote-session-list.mjs", "remote-desk-sessions.mjs", "remote-desk-activity.mjs", "remote-notices.mjs", "remote-pace.mjs", "remote-history.mjs", "remote-history-file.mjs", "remote-history-claude.mjs", "remote-history-journal.mjs", "remote-catch-up.mjs", "remote-turns.mjs", "remote-changes.mjs", "remote-endorse.mjs", "remote-daemon.mjs", "remote-transport.mjs", "remote-run.mjs", "remote-service.mjs", "remote-service-home.mjs", "remote-service-restart.mjs", "remote-awake.mjs", "remote-wake.mjs", "remote-wake-doors.mjs", "remote-launchers.mjs", "remote-pairing.mjs", "remote-qr.mjs", "remote-cli.mjs", "remote-agent-switch.mjs", "remote-settings.mjs", "folder-picker.mjs", "cli-menu.mjs", "cli-menu-remote.mjs", "cli-colour.mjs", "cli-stop.mjs", "cli-look.mjs", "node-guide.mjs", "remote-countdown.mjs", "remote-connections.mjs", "remote-device-history.mjs", "remote-admin.mjs", "remote-health.mjs", "remote-read-along.mjs", "remote-history-follow.mjs", "remote-history-mask.mjs", "remote-peers.mjs", "remote-steer-mod.mjs", "remote-desk-steer.mjs", "remote-voice.mjs", "remote-voice-speech.mjs", "remote-keyboard.mjs", "remote-default-root.mjs", "remote-projects-cli.mjs", "cli-menu-switches.mjs", "cli-menu-search.mjs", "remote-mail-files.mjs", "remote-mail-text.mjs", "remote-mail-index.mjs", "remote-mail-draft.mjs", "remote-mail-outbox.mjs", "remote-mail-vault.mjs", "remote-mail-graph.mjs", "remote-mail-sync.mjs", "remote-mail-templates.mjs", "remote-mail-compose.mjs", "remote-mail.mjs", "remote-mail-cli.mjs", "remote-mail-mime.mjs", "remote-mail-imap.mjs", "remote-mail-smtp.mjs", "remote-mail-imapbox.mjs", "remote-mail-attach.mjs", "remote-mail-signatures.mjs", "remote-mail-compose-door.mjs", "remote-mail-phone.mjs", "remote-setup.mjs", "remote-mail-stream.mjs", "remote-mail-instructions.mjs", "remote-instructions-door.mjs", "remote-mail-clean.mjs", "remote-mail-move.mjs", "remote-web.mjs", "remote-headless.mjs", "remote-phone-app.mjs", "remote-status.mjs", "remote-always.mjs", "remote-link.mjs", "credential-vault.mjs", "credential-vault-scripts.mjs", "credential-decoy.mjs", "agent-guard.mjs", "history-outbox.mjs", "setup-mcp.mjs", "log-session.mjs", "count-behaviour.mjs", "transcript-readers.mjs", "session-readers.mjs", "session-databases.mjs", "session-local-models.mjs", "config-edits.mjs", "stretch-evidence.mjs", "chat-exports.mjs", "export-facts.mjs", "stack-rules.mjs", "runtime-install.mjs", "orchestration-contract.mjs", "orchestration-evidence.mjs", "orchestration-report.mjs", "claude-mod.mjs", "package-integrity.mjs", "worktrust-launch.mjs", "project-modes.mjs", "commit-rules.mjs", "git-commits.mjs", "self-update.mjs", "history-progress.mjs"];
 /** The modules the scripts import by name from beside them; a download keeps that name. */
 const IMPORTED = new Set(["project-modes.mjs", "transcript-readers.mjs", "session-readers.mjs", "session-databases.mjs", "session-local-models.mjs", "config-edits.mjs", "stretch-evidence.mjs", "chat-exports.mjs", "export-facts.mjs", "stack-rules.mjs", "runtime-install.mjs", "orchestration-contract.mjs", "orchestration-evidence.mjs", "orchestration-report.mjs", "commit-rules.mjs", "git-commits.mjs"]);
 const downloaded = (name) => (IMPORTED.has(name) ? name : `${name}.download.mjs`);
@@ -129,10 +131,10 @@ const PLACEHOLDER = `wt_${"0".repeat(43)}`;
 // ! yellow, an error red), on a person's terminal only. A hook, the MCP bridge and self-update are read by programs: never
 // painted, whatever the environment says. Colours off (a pipe, NO_COLOR, --no-color, CI), every byte is as before 0.11.8.
 const MACHINE = command === "hook" || command === "self-update" || (command === "mcp" && !["on", "off", "status"].includes(args[args.indexOf("mcp") + 1]));
-const { coloursFor, busyWith = (words, work) => work() } = await import("./cli-colour.mjs").catch(() => ({}));
+const { coloursFor, busyWith = (words, work) => work(), standingText = (standing) => String(standing ?? "not connected") } = await import("./cli-colour.mjs").catch(() => ({}));
 // STOP WITH ESC (0.11.12, cli-stop.mjs): a command the menu started reads Esc while it is busy, and a stop never lands inside
 // a write step (critical). Direct use is untouched: every one of these is a plain pass-through there.
-const { critical = (work) => work(), watched = (work) => work(), track = (child) => child, superviseChild = null, menuKeys = () => () => {}, readsOnly = () => false, STOPPED = -130 } = await import("./cli-stop.mjs").catch(() => ({}));
+const { critical = (work) => work(), watched = (work) => work(), track = (child) => child, superviseChild = null, menuKeys = () => () => {}, readsOnly = () => false, menuChildPlace = (args, place) => place, STOPPED = -130 } = await import("./cli-stop.mjs").catch(() => ({}));
 /** A spinner whose phase reads Esc in a menu child (raw mode: a typed key is not echoed into the spinner's line). */
 const busy = (words, work) => watched(() => busyWith(words, work));
 const PAINT = coloursFor?.(process.stdout, { machine: MACHINE }) ?? { status: (line) => line }, PAINT_ERR = coloursFor?.(process.stderr, { machine: MACHINE }) ?? { status: (line) => line };
@@ -143,8 +145,9 @@ class CliFailure extends Error {}
 const fail = (line) => { process.stderr.write(`${PAINT_ERR.status(`worktrust: ${line}`)}\n`); throw new CliFailure(); };
 const NODE_FLAGS = process.versions.node === "26.5.0" ? ["--no-concurrent-sparkplug"] : [];
 const OS = { darwin: "macos", win32: "windows", linux: "linux" }[platform()] ?? "other";
-/** The shells AI agents run commands in (AGENTS.md): a person-only command stops there (main). */
-const AGENT_ENV = ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_SANDBOX", "CODEX_CI", "GEMINI_CLI", "CURSOR_AGENT", "OPENCODE", "CLINE_ACTIVE", "AIDER_CHAT", "ANTIGRAVITY_AGENT", "WINDSURF_AGENT"];
+/** The shells AI agents run commands in (AGENTS.md): a person-only command stops there (main). 0.11.34 (docs/AGENT-GUARD.md §2): AI_AGENT
+ * (Claude Code sets it beside CLAUDECODE; GitHub Copilot CLI too), CODEX_THREAD_ID (Codex outside its sandbox), OPENCODE_CLIENT and AUGMENT_AGENT. */
+const AGENT_ENV = ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "AI_AGENT", "CODEX_SANDBOX", "CODEX_CI", "CODEX_THREAD_ID", "GEMINI_CLI", "CURSOR_AGENT", "OPENCODE", "OPENCODE_CLIENT", "AUGMENT_AGENT", "CLINE_ACTIVE", "AIDER_CHAT", "ANTIGRAVITY_AGENT", "WINDSURF_AGENT"];
 const OS_NAME = { macos: "macOS", windows: "Windows", linux: "Linux", other: "this system" }[OS];
 
 /**
@@ -311,7 +314,7 @@ async function pairByBrowser(host, extra) {
  * masked (to show), and `account_ref`, an opaque name for the account that is the same on every
  * pairing of it, so a computer coupled again can tell "the same account" from "another one".
  */
-const paired = (json) => ({ token: json.token, prefix: typeof json.prefix === "string" ? json.prefix : null, account: json.account ?? null, accountRef: json.account_ref ?? null });
+const paired = (json) => ({ token: json.token, prefix: typeof json.prefix === "string" ? json.prefix : null, account: json.account ?? null, accountRef: json.account_ref ?? null, boundPq: json.bound_pq === true });
 
 /** WITHOUT A BROWSER: a code you type yourself on another device. Never a link with the code in it. */
 async function pairByCode(host, extra) {
@@ -502,26 +505,55 @@ async function releasePrevious(previous, nextPrefix) {
   try {
     const url = `${new URL(previous.url).origin}/api/cli/release`;
     const body = JSON.stringify({ next_prefix: nextPrefix });
-    const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${previous.token}`, ...proof(previous.device, url, body) }, body });
+    const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${previous.token}`, ...proof(previous.device, url, body, previous.devicePq) }, body });
     if (response.ok) say("  ✓ The previous key ended; WorkTrust no longer accepts it.");
     else say(`  ! The previous key could not be ended (${response.status}): end it in WorkTrust → Sources → Devices.`);
   } catch { say("  ! WorkTrust could not be reached to end the previous key: end it in WorkTrust → Sources → Devices."); }
 }
 
-/** `WorkTrust-Proof` for one request: seconds, a one-time nonce, and the Ed25519 signature over method, path, both and the body's hash. */
-function proof(device, url, body) {
+/**
+ * `WorkTrust-Proof` for one request: seconds, a one-time nonce, and the Ed25519 signature over method, path, both and the body's
+ * hash. With the computer's ML-DSA-65 key (0.11.34, docs/POST-QUANTUM.md "The CLI") also `WorkTrust-Proof-PQ`, its signature
+ * over `worktrust-proof-pq:1\n` and the same message: sent whenever the key is here, read by WorkTrust once it is bound (and
+ * then required), so a renewal that bound it while its answer was lost still opens the next call.
+ */
+function proof(device, url, body, devicePq = null) {
   if (!device) return {};
   const seconds = String(Math.floor(Date.now() / 1000));
   const nonce = randomBytes(18).toString("base64url");
   const message = `POST\n${new URL(url).pathname}\n${seconds}\n${nonce}\n${createHash("sha256").update(body).digest("hex")}`;
-  return { "worktrust-proof": `${seconds}.${nonce}.${sign(null, Buffer.from(message), device).toString("base64url")}` };
+  const headers = { "worktrust-proof": `${seconds}.${nonce}.${sign(null, Buffer.from(message), device).toString("base64url")}` };
+  if (devicePq) { try { headers["worktrust-proof-pq"] = sign(null, Buffer.from(`worktrust-proof-pq:1\n${message}`), devicePq).toString("base64url"); } catch { /* this Node has no ML-DSA: a bound key is then refused, never half-signed in silence */ } }
+  return headers;
 }
 
+/**
+ * THE POST-QUANTUM DEVICE KEY (0.11.34, owner 2026-12-08). An ML-DSA-65 pair (FIPS 204) made where this Node has it (24.6+
+ * on OpenSSL 3.5), beside the Ed25519 key; null on an older Node, where the computer stays on Ed25519 alone, as before.
+ * The public half is the raw 1952 bytes in base64url (2603 characters), read off the SPKI after its fixed 22-byte prefix.
+ */
+const ML_DSA_65_SPKI = "308207b2300b0609608648016503040312038207a100";
+function pqPublicOf(privatePem) {
+  try {
+    const spki = createPublicKey(privatePem).export({ format: "der", type: "spki" });
+    return spki.length === 1974 && spki.subarray(0, 22).toString("hex") === ML_DSA_65_SPKI ? spki.subarray(22).toString("base64url") : null;
+  } catch { return null; }
+}
+function pqDeviceKey() {
+  try {
+    const privatePem = generateKeyPairSync("ml-dsa-65").privateKey.export({ format: "pem", type: "pkcs8" });
+    const publicKey = pqPublicOf(privatePem);
+    return publicKey ? { privatePem, publicKey } : null;
+  } catch { return null; }
+}
+/** The device keys handed to the hook and the counter: in the environment, never on a command line. */
+const deviceEnv = (key) => ({ ...(key?.device ? { WORKTRUST_DEVICE_KEY: key.device } : {}), ...(key?.device && key?.devicePq ? { WORKTRUST_DEVICE_KEY_PQ: key.devicePq } : {}) });
+
 /** Whether the door accepts a key: one call that reads nothing back. */
-async function accepted(url, token, device, agentTail = "") {
+async function accepted(url, token, device, agentTail = "", devicePq = null) {
   try {
     const body = JSON.stringify({ jsonrpc: "2.0", id: 0, method: "tools/list" });
-    const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json", authorization: `Bearer ${token}`, "user-agent": `worktrust-bridge worktrust-cli/${CLI_VERSION}${agentTail}`, ...proof(device, url, body) }, body, redirect: "error", signal: AbortSignal.timeout(5000) });
+    const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json", authorization: `Bearer ${token}`, "user-agent": `worktrust-bridge worktrust-cli/${CLI_VERSION}${agentTail}`, ...proof(device, url, body, devicePq) }, body, redirect: "error", signal: AbortSignal.timeout(5000) });
     if (response.status === 401 || response.status === 403) return false;
     if (response.status !== 200) return null;
     const answer = await response.json();
@@ -560,52 +592,109 @@ async function copiedHere(key) {
   try {
     // Its own door, which only ends and marks the key: nothing is renewed, so no new secret is ever announced here.
     const url = `${new URL(key.url).origin}/api/cli/moved`, body = JSON.stringify(computerIds());
-    await fetch(url, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key.token}`, ...proof(key.device, url, body) }, body });
+    await fetch(url, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key.token}`, ...proof(key.device, url, body, key.devicePq) }, body });
   } catch { /* offline: it is told next time */ }
   process.stderr.write("WorkTrust: this key was made on another computer (copied from a backup?). Nothing is sent from here; run `npx worktrust connect` on this computer.\n");
   return true;
 }
+/** The same question asked locally only (no network, nothing ended): a key file made on another computer's profile. */
+const copiedKey = (key) => { const here = computerIds().profile_id; return Boolean(key?.profile && here && key.profile !== here); };
 
+/**
+ * THE KEY'S STANDING, KNOWN HERE (0.11.34; owner 2026-12-08: the MacBook's menu said "connected since 2026-11-30" for a week
+ * after WorkTrust had revoked its key, and every hook renewed it again, writing the key store each time). One small file,
+ * ~/.worktrust/key-check.json (0600), keyed to the token (a hash prefix, never the token), so a new coupling starts unknown:
+ * `state` accepted | refused, `at` when WorkTrust last said so, `noticed` when the hook last told the person.
+ *   keyStanding  accepted | refused | moved (made on another computer, read locally) | unchecked (no answer: offline is
+ *                never "connected"); the door is asked at most once in `maxAge` (ten minutes for the menu and status)
+ *   refused      the renewal is not tried again for six hours (freshKey) and the hook sends nothing, says it once a day
+ */
+const KEY_CHECK_FILE = join(HOME_DIR, "key-check.json");
+const KEY_CHECK_MS = 10 * 60_000, REFUSED_RETRY_MS = 6 * 3600_000, REFUSED_NOTICE_MS = 24 * 3600_000;
+const tokenRef = (token) => createHash("sha256").update(String(token ?? "")).digest("hex").slice(0, 16);
+function keyCheck(key) { try { const kept = JSON.parse(readPrivateFile(KEY_CHECK_FILE) ?? "null"); return kept && key?.token && kept.key === tokenRef(key.token) ? kept : null; } catch { return null; } }
+function saveKeyCheck(key, next) { if (!key?.token || has("dry-run")) return; try { ensureHome(); writePrivateFile(KEY_CHECK_FILE, `${JSON.stringify({ ...(keyCheck(key) ?? {}), ...next, key: tokenRef(key.token) })}\n`); } catch { /* not kept: asked again next time */ } }
+const refusedLately = (key) => { const kept = keyCheck(key); return kept?.state === "refused" && Date.now() - Date.parse(kept.at ?? 0) < REFUSED_RETRY_MS; };
+async function keyStanding(key, { maxAge = KEY_CHECK_MS, keep = true } = {}) {
+  if (!key) return null;
+  if (copiedKey(key)) return "moved";
+  const kept = keyCheck(key);
+  if (kept && ["accepted", "refused"].includes(kept.state) && Date.now() - Date.parse(kept.at ?? 0) < maxAge) return kept.state;
+  let answer = await accepted(key.url, key.token, key.device, "", key.devicePq);
+  // A renewal whose answer was lost: the pending key may be the one WorkTrust now holds (freshKey settles it).
+  if (answer === false && key.pending && (await accepted(key.url, key.pending, key.device, "", key.devicePq)) === true) answer = true;
+  if (answer === null) return kept?.state === "refused" ? "refused" : "unchecked";
+  if (keep) saveKeyCheck(key, { state: answer ? "accepted" : "refused", at: new Date().toISOString() });
+  return answer ? "accepted" : "refused";
+}
+/** A key WorkTrust refused, as last heard; asked again (one call) once that is older than six hours. */
+async function stillRefused(key) {
+  const kept = keyCheck(key);
+  if (kept?.state !== "refused") return false;
+  return refusedLately(key) || (await keyStanding(key, { maxAge: 0 })) === "refused";
+}
+const REFUSED_WORDS = "WorkTrust no longer accepts this computer's key";
+
+// THE POST-QUANTUM UPGRADE (0.11.34, docs/POST-QUANTUM.md "The CLI"): a key bound before this computer had an ML-DSA-65
+// key renews at once, offering one in the renewal (signed by both keys), and asks again a week later when WorkTrust did not
+// bind it (an older server says nothing). A key without a device key, or a Node without ML-DSA, renews as before.
+const pqDue = (value) => Boolean(value.device) && value.pqBound !== true && !(Date.now() - Date.parse(value.pqAskedAt ?? 0) < RENEW_EVERY_MS) && Boolean(value.devicePq ? pqPublicOf(value.devicePq) : pqDeviceKey());
 async function freshKey() {
   const first = keyStore.load();
   if (!first) return null;
   if (await copiedHere(first)) return null;
   // A key made before 0.6.10 renews now, once: the renewal carries the computer's identity. `identified` means it was
   // tried, so a machine whose id cannot be read does not renew on every use.
-  if (!first.pending && first.identified && Date.now() - Date.parse(first.renewedAt ?? 0) < RENEW_EVERY_MS) return first;
-  const settled = await withLock(async () => {
+  if (!first.pending && first.identified && Date.now() - Date.parse(first.renewedAt ?? 0) < RENEW_EVERY_MS && !pqDue(first)) return first;
+  // A REFUSED KEY IS NOT RENEWED ON EVERY RUN (0.11.34): WorkTrust said no; the next try is six hours later (keyStanding).
+  if (!first.pending && refusedLately(first)) return first;
+  // A KEY STORE THAT CANNOT BE WRITTEN NEVER STOPS THE COMMAND (0.11.34; the owner's MacBook, 2026-12-08: `update` stopped on
+  // KEY_STORE_BUSY here, and the launcher called it a verification failure). A save fails before its secret is announced,
+  // so the key as it stands is still the one WorkTrust knows; the renewal is tried again on the next run.
+  const asStored = () => { try { return keyStore.load() ?? first; } catch { return first; } };
+  let settled;
+  try { settled = await renewOnce(); } catch { return asStored(); }
+  if (settled) return settled;
+  // Someone else holds the lock: wait for them (ten seconds at most), then their result is in the file.
+  for (let waited = 0; waited < 10_000 && existsSync(LOCK_FILE); waited += 200) await new Promise((resolve) => setTimeout(resolve, 200));
+  return asStored();
+}
+function renewOnce() {
+  return withLock(async () => {
     const value = keyStore.load();
     if (!value) return null;
     if (value.pending) {
-      const next = await accepted(value.url, value.pending, value.device);
+      const next = await accepted(value.url, value.pending, value.device, "", value.devicePq);
       if (next === true) { const promoted = { ...value, token: value.pending, renewedAt: new Date().toISOString() }; delete promoted.pending; keyStore.save(promoted); return promoted; }
       if (next === false) { delete value.pending; keyStore.save(value); }
       // Unknown means the pending token may already be the server's only accepted key. Never replace it on an outage.
       if (next === null) return value;
     }
-    if (value.identified && Date.now() - Date.parse(value.renewedAt ?? 0) < RENEW_EVERY_MS) return value;
+    if (value.identified && Date.now() - Date.parse(value.renewedAt ?? 0) < RENEW_EVERY_MS && !pqDue(value)) return value;
     const pending = `wt_${randomBytes(32).toString("base64url")}`;
-    keyStore.save({ ...value, pending });
+    // The ML-DSA key is kept BEFORE it is offered (like the pending secret): a renewal that bound it while its answer was lost
+    // still has the key that every later call must sign with.
+    const devicePq = pqDue(value) ? (value.devicePq ?? pqDeviceKey()?.privatePem ?? null) : (value.devicePq ?? null);
+    const offer = devicePq && pqDue(value) ? pqPublicOf(devicePq) : null;
+    const asked = offer ? { ...value, devicePq, pqAskedAt: new Date().toISOString() } : value;
+    keyStore.save({ ...asked, pending });
     try {
       const renewUrl = `${new URL(value.url).origin}/api/cli/renew`;
       const ids = computerIds();
-      const body = JSON.stringify({ token_hash: createHash("sha256").update(pending).digest("hex"), token_prefix: pending.slice(0, 11), ...ids });
-      const response = await fetch(renewUrl, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${value.token}`, ...proof(value.device, renewUrl, body) }, body, redirect: "error", signal: AbortSignal.timeout(5000) });
+      const body = JSON.stringify({ token_hash: createHash("sha256").update(pending).digest("hex"), token_prefix: pending.slice(0, 11), ...ids, ...(offer ? { device_key_pq: offer } : {}) });
+      const response = await fetch(renewUrl, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${value.token}`, ...proof(value.device, renewUrl, body, devicePq) }, body, redirect: "error", signal: AbortSignal.timeout(5000) });
       if (response.status === 200) {
         const answer = await response.json();
         if (typeof answer?.renewed_at === "string" && Number.isFinite(Date.parse(answer.renewed_at))) {
-          const renewed = { ...value, token: pending, renewedAt: new Date().toISOString(), identified: true, profile: value.profile ?? ids.profile_id }; keyStore.save(renewed); return renewed;
+          const renewed = { ...asked, token: pending, renewedAt: new Date().toISOString(), identified: true, profile: value.profile ?? ids.profile_id, ...(answer.pq_bound === true && devicePq ? { pqBound: true } : {}) }; keyStore.save(renewed); return renewed;
         }
       }
       // Refused: drop the pending key only if the file still holds the value this renewal read.
-      if (response.status === 400 || response.status === 401) { const now = keyStore.load(); if (now?.token === value.token && now?.pending === pending) keyStore.save(value); }
+      if (response.status === 401 || response.status === 403) saveKeyCheck(value, { state: "refused", at: new Date().toISOString() }); // 0.11.34: no renewal on every run
+      if (response.status === 400 || response.status === 401) { const now = keyStore.load(); if (now?.token === value.token && now?.pending === pending) keyStore.save(asked); }
     } catch { /* offline: the pending key is settled next time */ }
     return keyStore.load();
   });
-  if (settled) return settled;
-  // Someone else holds the lock: wait for them (ten seconds at most), then their result is in the file.
-  for (let waited = 0; waited < 10_000 && existsSync(LOCK_FILE); waited += 200) await new Promise((resolve) => setTimeout(resolve, 200));
-  return keyStore.load();
 }
 
 /**
@@ -647,7 +736,7 @@ async function bridge() {
     if (sealed.answer) { process.stdout.write(`${JSON.stringify(sealed.answer)}\n`); continue; }
     if (sealed.forward !== message) line = JSON.stringify(sealed.forward);
     try {
-      const response = await fetch(key.url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${key.token}`, "user-agent": agent, ...(session ? { "mcp-session-id": session } : {}), ...proof(key.device, key.url, line) }, body: line });
+      const response = await fetch(key.url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${key.token}`, "user-agent": agent, ...(session ? { "mcp-session-id": session } : {}), ...proof(key.device, key.url, line, key.devicePq) }, body: line });
       session = response.headers.get("mcp-session-id") ?? session;
       if (message.id === undefined) continue;
       if (response.status === 401) {
@@ -655,7 +744,7 @@ async function bridge() {
         const reread = keyStore.load();
         if (reread?.token && reread.token !== key.token) {
           key = reread;
-          const again = await fetch(key.url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${key.token}`, "user-agent": agent, ...(session ? { "mcp-session-id": session } : {}), ...proof(key.device, key.url, line) }, body: line });
+          const again = await fetch(key.url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${key.token}`, "user-agent": agent, ...(session ? { "mcp-session-id": session } : {}), ...proof(key.device, key.url, line, key.devicePq) }, body: line });
           if (again.status !== 401) { const text = await again.text(); const parts = (again.headers.get("content-type") ?? "").includes("event-stream") ? text.split("\n").filter((part) => part.startsWith("data:")).map((part) => part.slice(5).trim()) : [text.trim()]; for (const part of parts.filter(Boolean)) process.stdout.write(`${part}\n`); continue; }
         }
         answer(message.id, "WorkTrust did not accept this computer's key: run `npx worktrust connect` again.");
@@ -668,17 +757,37 @@ async function bridge() {
   }
 }
 
-/** THE HOOK Claude Code runs (`worktrust.mjs hook`): the key from the key file, handed to the session hook. */
+/**
+ * THE HOOK Claude Code runs (`worktrust.mjs hook`): the key from the key file, handed to the session hook.
+ * IT DOES ONE JOB (0.11.34; owner, 2026-12-08; docs/AGENT-GUARD.md §2): log the session its AI app handed it. It is not a
+ * person-only command, because the app runs it inside the agent's own process by design, so until now every flag reached the
+ * session hook: `hook --history --rebuild`, `--export`, `--from-folder`, `--withdraw-unknown`, `--transcript-root`, `--uninstall`
+ * and `--url` (which sent the lines, with this computer's key, to another address). Only its own flags pass now; anything else is
+ * refused before the key is read. Codex's trailing argument (it carries text) was never read, and is no longer passed on.
+ */
+const HOOK_FLAGS = new Set(["--codex-notify", "--antigravity", "--dry-run", "--summary"]);
 async function hook() {
   if (has("antigravity-stop")) return antigravityStop();
   if (has("hermes") || has("goose")) return sessionEnd();
+  const other = args.find((arg) => arg.startsWith("--") && !HOOK_FLAGS.has(arg));
+  if (other) { process.stderr.write(`worktrust: the hook only logs the session its AI app handed it; ${other} is not the hook's (history, imports and settings are the person's own commands, in their own terminal). Nothing was read, sent or changed.\n`); return (process.exitCode = 3); }
   const key = await freshKey();
   if (!key) return;
+  // A KEY WORKTRUST REFUSED (0.11.34): nothing is sent with it (the transcripts stay here; a new coupling catches up), and
+  // Claude Code's own hook (`hook`, nothing else) says so once a day, as a hook's systemMessage, never into the session.
+  if (await stillRefused(key)) {
+    const kept = keyCheck(key);
+    if (args.length === 1 && !(Date.now() - Date.parse(kept?.noticed ?? 0) < REFUSED_NOTICE_MS)) {
+      saveKeyCheck(key, { noticed: new Date().toISOString() });
+      process.stdout.write(`${JSON.stringify({ systemMessage: `${REFUSED_WORDS}: nothing measured here reaches WorkTrust. Couple it again: npx -y worktrust connect` })}\n`);
+    }
+    return;
+  }
   await followDoorWish(key);
   // CLI ACTIVE OFF (owner, 2026-11-05): the owner paused this computer in Sources. Nothing is measured and nothing is sent until
   // it is turned on again; nothing is deleted here or there, and the hook still asks for the wish so turning on is heard.
   if (measurePaused()) return;
-  const child = spawn(moduleExecutable(HERE), [...moduleArgs(HERE, "log-session.mjs", args.filter((arg) => arg !== "hook"))], { stdio: "inherit", env: { ...process.env, WORKTRUST_MCP_URL: key.url, WORKTRUST_MCP_TOKEN: key.token, WORKTRUST_CLI_VERSION: CLI_VERSION, ...doorModeEnv(), WORKTRUST_MEASURE_RULES: String(MEASURE_RULES), WORKTRUST_HISTORY_SCOPE: historyQueueScope(key.token), ...(key.device ? { WORKTRUST_DEVICE_KEY: key.device } : {}) } }); // 0.10.20: the hook names the version that started it, beside each line
+  const child = spawn(moduleExecutable(HERE), [...moduleArgs(HERE, "log-session.mjs", args.filter((arg) => HOOK_FLAGS.has(arg)))], { stdio: "inherit", env: { ...process.env, WORKTRUST_MCP_URL: key.url, WORKTRUST_MCP_TOKEN: key.token, WORKTRUST_CLI_VERSION: CLI_VERSION, ...doorModeEnv(), WORKTRUST_MEASURE_RULES: String(MEASURE_RULES), WORKTRUST_HISTORY_SCOPE: historyQueueScope(key.token), ...deviceEnv(key) } }); // 0.10.20: the hook names the version that started it, beside each line
   process.exitCode = await new Promise((resolve, reject) => { child.on("error", reject); child.on("close", (code) => resolve(code ?? 1)); });
 }
 
@@ -791,6 +900,7 @@ async function update() {
   await prepareBundledRuntime();
   ensureHome();
   saveStableEntry();
+  refreshCommand(); // 0.11.34: the worktrust command follows the release
   say(`  ✓ ${STABLE} is now ${CLI_VERSION}`);
   // Out first, then in: an app that held a key of its own (a hand-made entry) moves onto the bridge. An app not agreed to is not touched.
   const skipArgs = skip.length > 0 ? ["--skip", skip.join(",")] : [];
@@ -812,9 +922,12 @@ async function update() {
   // Codex installed since, or a No said at connect: the one question, asked again (or "already set").
   await offerCodex();
   await offerAntigravity();
-  const reported = await busy("Telling WorkTrust the version", () => accepted(key.url, key.token, key.device, doorModeAgent()));
-  say(reported === true ? `  ✓ WorkTrust received CLI version ${CLI_VERSION}.` : "  ! Installed locally. WorkTrust could not confirm the version yet; it will be reported on the next connection.");
-  await offerRebuild(previous, paths, key);
+  const reported = await busy("Telling WorkTrust the version", () => accepted(key.url, key.token, key.device, doorModeAgent(), key.devicePq));
+  // A KEY WORKTRUST REFUSES IS SAID AS SUCH (0.11.34; the owner's MacBook, 2026-12-08: ended in WorkTrust a week before, the
+  // computer still read "connected" and nothing it measured arrived). The local install stands; only a new coupling sends again.
+  if (reported === false) { say("  ! Installed locally, but WorkTrust no longer accepts this computer's key: nothing measured here reaches WorkTrust."); say("    Couple this computer again (your browser approves it): npx -y worktrust connect"); process.exitCode = 1; }
+  else say(reported === true ? `  ✓ WorkTrust received CLI version ${CLI_VERSION}.` : "  ! Installed locally. WorkTrust could not confirm the version yet; it will be reported on the next connection.");
+  if (reported !== false) await offerRebuild(previous, paths, key);
   doubleDoorNotice();
   say();
   say("  Done. Quit your AI apps completely and open them again to use the updated CLI.");
@@ -866,7 +979,41 @@ function putBack(paths, token, snapshot) {
   process.stdout.write(done.stdout ?? "");
 }
 
+/**
+ * CONNECT TAKES THE NEWEST CLI (0.11.34; owner 2026-12-08: "connect always takes the newest"). When npm's registry names a
+ * newer release than this one, it is fetched, verified exactly as the turn-on update verifies it (self-update.mjs
+ * stageRelease: npm's latest, not deprecated, no install scripts, npm's signature and provenance bound to WorkTrust's publish
+ * workflow, WorkTrust's own release signature under the pinned key), retained in ~/.worktrust/verified, and connect goes
+ * on IN IT with the same arguments; the hook and the counter it installs are then that release's. Only the verified npm
+ * copy hands over (not Python, not a source tree); once per run (WORKTRUST_HANDED_OVER); a check that does not hold says
+ * so in one line and this release couples the computer. → true when the newer release ran (its exit code is ours).
+ */
+async function handOverToNewest() {
+  if (process.env.WORKTRUST_HANDED_OVER === "1" || has("dry-run") || installMethod() !== "npm") return false;
+  let latest = null;
+  try {
+    const response = await fetch(process.env.WORKTRUST_REGISTRY_URL || "https://registry.npmjs.org/worktrust/latest", { signal: AbortSignal.timeout(3000), headers: { accept: "application/json" } });
+    const version = response.ok ? (await response.json())?.version : null;
+    latest = typeof version === "string" && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version) ? version : null;
+  } catch { latest = null; }
+  const { stageRelease, newerThan } = await selfUpdateModule();
+  if (!latest || !newerThan(latest, CLI_VERSION)) return false;
+  say();
+  say(`  WorkTrust ${latest} is published (this is ${CLI_VERSION}): it is verified first, then connect goes on in it.`);
+  const { verifyPackage, installSignedPackage } = await import("./package-integrity.mjs");
+  ensureHome();
+  const result = await stageRelease({ home: HOME_DIR, method: "npm", current: CLI_VERSION, verifyPackage, installSignedPackage, agentEnv: AGENT_ENV, env: process.env }, latest, () => {}, (launcher) => new Promise((resolve) => {
+    const child = spawn(process.execPath, [...NODE_FLAGS, launcher, ...args], { stdio: "inherit", env: { ...process.env, WORKTRUST_HANDED_OVER: "1", WORKTRUST_RELAYED: "1" } });
+    child.on("error", () => resolve({ code: 1 }));
+    child.on("close", (code) => resolve({ code: code ?? 1 }));
+  })).catch(() => "failed");
+  if (result && typeof result === "object") { process.exitCode = result.code; return true; }
+  say(`  ! ${latest} could not be verified here (${result}); ${CLI_VERSION} couples this computer, and npx -y worktrust@latest update tries again later.`);
+  return false;
+}
+
 async function connect() {
+  if (await handOverToNewest()) return;
   if (has("direct") && keyStore.protected()) fail("Protected credentials use the local bridge; --direct would expose them in app settings.");
   const host = (flag("name") ?? hostname()).replace(/\.local$/i, "").slice(0, 64);
   say();
@@ -877,7 +1024,19 @@ async function connect() {
   // mean No, `--replace` says yes in advance.
   const previous = keyStore.load();
   const before = previous ?? previousNote.load();
-  if (previous) {
+  // A KEY THAT NO LONGER COUPLES THIS COMPUTER IS REPLACED WITHOUT A QUESTION (0.11.34; owner 2026-12-08): refused by
+  // WorkTrust, made on another computer, or half there (no address to send to). Never "already coupled" for one of those.
+  const standing = previous ? (previous.url ? await keyStanding(previous, { maxAge: 0 }) : "stale") : null;
+  const stale = ["refused", "moved", "stale"].includes(standing);
+  // A RUN THAT STOPPED AFTER ITS KEY WAS KEPT (0.11.34) is finished with that same key: no second pairing, no question.
+  if (previous && standing === "accepted" && !sessionHookHere() && !has("replace") && !has("dry-run")) {
+    say("  This computer's key is in place, but its setup did not finish; it is finished now, with the same key.");
+    await update(); return;
+  }
+  if (previous && stale) {
+    say(standing === "refused" ? `  ${REFUSED_WORDS}; it is replaced by the new one.` : standing === "moved" ? "  The key here was made on another computer; this computer gets its own, and that one is left alone." : "  The key here is incomplete; it is replaced by the new one.");
+    say();
+  } else if (previous) {
     say(previous.account ? `  This computer is coupled to the WorkTrust account ${previous.account}.` : "  This computer is already coupled (by an older version, which did not record the account).");
     say("  Coupling it again sends its work to the account you approve next, and its current key ends.");
     if (!has("replace") && !(await ask("Couple it again?", false))) { say("  Stopped. Nothing was changed: this computer stays coupled as it is."); return; }
@@ -909,9 +1068,11 @@ async function connect() {
 
   // The device key: made here, its private half kept with the key, its public half bound at WorkTrust.
   const device = direct ? null : generateKeyPairSync("ed25519");
+  // Its post-quantum half (0.11.34): bound in the same pairing where this Node has ML-DSA-65 and WorkTrust can verify it.
+  const devicePq = device ? pqDeviceKey() : null;
   // Claude Code is coupled through its own command, so its plan line reads "! … couple with": it is coupled all the same (0.10.4).
   const apps = foundApps.map((line) => /^\s*(?:[↻+✓] ([^:]+):|! ([^:]+): couple with)/.exec(line)).map((match) => match?.[1] ?? match?.[2]).filter(Boolean).slice(0, 12);
-  const extra = { apps, ...computerIds(), ...(device ? { device_key: device.publicKey.export({ format: "jwk" }).x } : {}) };
+  const extra = { apps, ...computerIds(), ...(device ? { device_key: device.publicKey.export({ format: "jwk" }).x } : {}), ...(devicePq ? { device_key_pq: devicePq.publicKey } : {}) };
   const pairing = await watched(() => (useDevice() ? pairByCode(host, extra) : pairByBrowser(host, extra))); // a wait: Esc in the menu ends it, nothing is written yet
   const { token } = pairing;
   // ANOTHER ACCOUNT THAN BEFORE: told by the opaque account names. Unknown counts as another, the safe side.
@@ -920,10 +1081,26 @@ async function connect() {
   say();
   // ONE WRITE STEP (0.11.12): from the old doors out to the consent record; a stop waits for its end (cli-stop.mjs).
   await critical(async () => {
+  // THE KEY IS KEPT FIRST, OR NOTHING HAPPENS (0.11.34; the owner's MacBook, 2026-12-08: 0.11.33 approved "MBP-FH", then died
+  // at this save on KEY_STORE_BUSY: a hook renewing the refused old key held the store; the new key never reached the
+  // computer and stood in Sources as "Not connected"). Kept before any door changes; when it cannot be, the new key ends
+  // itself in WorkTrust (this run holds it and its device key) and nothing here has changed: connect again.
+  if (!direct) {
+    const devicePem = device.privateKey.export({ format: "pem", type: "pkcs8" });
+    // The ML-DSA-65 half beside it (0.11.34, post-quantum): once WorkTrust bound it, every later call signs with both.
+    try { keyStore.save({ url: MCP, token, renewedAt: new Date().toISOString(), coupledAt: new Date().toISOString(), identified: true, profile: computerIds().profile_id, account: pairing.account, accountRef: pairing.accountRef, device: devicePem, ...(devicePq ? { devicePq: devicePq.privatePem, pqBound: pairing.boundPq === true } : {}) }); }
+    catch (error) {
+      const code = /^[A-Z][A-Z0-9_]{2,40}$/.test(error?.message) ? error.message : "KEY_STORE_ERROR";
+      const ended = await endOwnKey({ url: MCP, token, device: devicePem, devicePq: devicePq?.privatePem ?? null });
+      fail(`the new key could not be kept on this computer (${code}). ${ended === "ended" ? "WorkTrust ended it again, so no half-coupled computer is left" : "End it in WorkTrust → Sources → this computer → End coupling"}; nothing else here changed. Run npx -y worktrust connect again.`);
+    }
+    // THE FIRST SIGNED CALL AT ONCE (0.11.34; owner 2026-12-08: Sources showed "MBP-FH" as "Not connected · Not reported"):
+    // WorkTrust hears this computer the moment it is coupled, and the CLI's "connected" is WorkTrust's own answer.
+    if ((await accepted(MCP, token, devicePem, "", devicePq?.privatePem ?? null)) === true) saveKeyCheck({ token }, { state: "accepted", at: new Date().toISOString() });
+  }
   // Out first, then in: an app that already held a WorkTrust key moves to the new one.
   await run(paths["setup-mcp.mjs"], ["--remove", "--write"], token, true);
   if (!direct) {
-    keyStore.save({ url: MCP, token, renewedAt: new Date().toISOString(), coupledAt: new Date().toISOString(), identified: true, profile: computerIds().profile_id, account: pairing.account, accountRef: pairing.accountRef, device: device.privateKey.export({ format: "pem", type: "pkcs8" }) });
     previousNote.erase();
     ensureHome();
     saveStableEntry();
@@ -936,10 +1113,12 @@ async function connect() {
   else if ((await run(paths["setup-mcp.mjs"], direct ? ["--write"] : ["--write", "--bridge", STABLE], token)).code !== 0) fail("coupling the AI apps failed; the output above says where.");
   say();
   // The old key ends now that the new one is in place (never before: a failed pairing must not leave the computer uncoupled).
-  if (previous?.token) await releasePrevious(previous, pairing.prefix);
+  // A refused key is ended already; another computer's key is that computer's, never ended from here (0.11.34).
+  if (previous?.token && !stale) await releasePrevious(previous, pairing.prefix);
   // A NEW COUPLING SENDS NOTHING FROM BEFORE IT (log-session THE FLOORS): `--from-now` for a first coupling and a change
   // of account; the same account coupled again keeps its watermarks. A change of account also closes the history offer.
-  const floors = !previous || switched ? ["--from-now", ...(switched ? ["--history-floor", "now"] : [])] : [];
+  // A key from another computer counts as a first coupling: what lies here was measured there (a copied ~/.claude).
+  const floors = !previous || switched || standing === "moved" ? ["--from-now", ...(switched ? ["--history-floor", "now"] : [])] : [];
   const hookArgs = ["--install", ...floors, "--via", STABLE, ...(direct ? ["--direct"] : [])];
   if ((await run(paths["log-session.mjs"], hookArgs, token, false, { WORKTRUST_CODEX_OFFER: "1" })).code !== 0) fail("installing the session hook failed; the output above says where.");
   // WHAT WAS AGREED HERE (0.10.30): the apps and the hook this "Continue?" covered; another account starts with none from before.
@@ -949,12 +1128,14 @@ async function connect() {
   await offerCodex();
   await offerAntigravity();
   if (switched) { say(); say("  Earlier work on this computer is not offered: it was coupled to another account before. Only work from now on goes to this account."); }
-  else await offerHistory(paths, token, device ? device.privateKey.export({ format: "pem", type: "pkcs8" }) : null, MCP, true);
+  else if (standing === "moved") { say(); say("  Earlier sessions found here are not offered: the key came from another computer, which measured them. Work from now on goes from this one."); }
+  else await offerHistory(paths, token, device ? { device: device.privateKey.export({ format: "pem", type: "pkcs8" }), devicePq: devicePq?.privatePem ?? null } : null, MCP, true);
   say();
   // ONE LINE, NO CHANGE (2026-10-06): Claude Code deletes what the hook measures from; `preserve --apply` keeps it, on a yes.
   const keeps = claudeKeepsDays();
   if (keeps !== null && keeps < 90) say(`  Claude Code deletes sessions after ${keeps} days. Keep them: npx worktrust@latest preserve --apply`);
   doubleDoorNotice();
+  await offerCommand();
   say("  Done. Quit your AI apps completely and open them again. This computer appears in WorkTrust");
   say("  under Sources → CLI once one of them has spoken.");
 }
@@ -965,8 +1146,8 @@ async function connect() {
  * Enter, --yes and a closed terminal all mean No; `--history` says yes in advance. What goes is hours
  * and tokens per day, filed as history (never verified hours, never text).
  */
-async function offerHistory(paths, token, devicePem, url = MCP, rebuild = false, agreedInAdvance = false) {
-  const env = { WORKTRUST_MCP_URL: url, ...(devicePem ? { WORKTRUST_DEVICE_KEY: devicePem } : {}) };
+async function offerHistory(paths, token, keys, url = MCP, rebuild = false, agreedInAdvance = false) {
+  const env = { WORKTRUST_MCP_URL: url, ...deviceEnv(keys) };
   const counted = await sendShown(paths, ["--history", "--dry-run", "--summary"], token, env);
   let found = null;
   try { found = JSON.parse(counted.out.trim().split("\n").pop()); } catch { /* no line: nothing to offer */ }
@@ -1077,7 +1258,7 @@ async function offerRebuild(previous, paths, key) {
   say("  day by day, never counting a day twice. Later: npx worktrust");
   // ONE QUESTION, AFTER THE PLAN (0.10.30): counting the plan reads this computer only and sends nothing, so it is shown
   // first and the send is asked once, Enter is No; `--rebuild` agrees in advance, --yes alone never does.
-  await offerHistory(paths, key.token, key.device ?? null, key.url, true, has("rebuild"));
+  await offerHistory(paths, key.token, key, key.url, true, has("rebuild"));
 }
 
 /**
@@ -1100,12 +1281,22 @@ const historyComplete = () => { try { const state = JSON.parse(readFileSync(HIST
  * then says what is coupled. Each step still shows its plan and asks; Enter is No.
  */
 async function again() {
+  // A KEY THAT NO LONGER COUPLES THIS COMPUTER IS SAID FIRST (0.11.34): refused by WorkTrust, or made on another computer
+  // (a copied home folder, a restored backup). Nothing is sent with it; connect couples this computer, asking nothing more.
+  { let key = null; try { key = keyStore.load(); } catch { key = null; }
+    const standing = await keyStanding(key);
+    if (standing === "refused" || standing === "moved") {
+      say();
+      say(standing === "refused" ? `  ! ${REFUSED_WORDS}: nothing measured here reaches WorkTrust.` : "  ! This key was made on another computer (a copied home folder or ~/.worktrust, or a restored backup): nothing is sent with it here.");
+      say("    Couple this computer: npx -y worktrust connect (it replaces the old key; no disconnect first)");
+      process.exitCode = 1; return;
+    } }
   const before = stableVersion();
   if (before && before !== CLI_VERSION) { await update(); return; }
   { const key = await freshKey(); if (key) await resendHistory(key); }
   if (!historyComplete()) {
     const key = await freshKey();
-    if (key) { say(); say(`  Your earlier sessions are not yet measured by worktrust ${CLI_VERSION} in WorkTrust, or did not all arrive. This finishes them.`); await offerHistory(await scripts(), key.token, key.device ?? null, key.url, true); }
+    if (key) { say(); say(`  Your earlier sessions are not yet measured by worktrust ${CLI_VERSION} in WorkTrust, or did not all arrive. This finishes them.`); await offerHistory(await scripts(), key.token, key, key.url, true); }
   }
   // A WEB CHAT'S EXPORT LYING IN DOWNLOADS (0.10.10): offered once, Enter is No.
   { const key = await freshKey(); if (key) await offerDownloads(await scripts(), key); }
@@ -1121,7 +1312,7 @@ async function again() {
  * run was planned. Held-for-review batches stay held. Quiet when nothing was pending.
  */
 async function resendHistory(key) {
-  const paths = await scripts(), sent = await busy("Checking for earlier history still waiting", () => critical(() => run(paths["log-session.mjs"], ["--history", "--resume"], key.token, true, { WORKTRUST_MCP_URL: key.url, ...(key.device ? { WORKTRUST_DEVICE_KEY: key.device } : {}) }))); // sends batches: a stop waits for the end
+  const paths = await scripts(), sent = await busy("Checking for earlier history still waiting", () => critical(() => run(paths["log-session.mjs"], ["--history", "--resume"], key.token, true, { WORKTRUST_MCP_URL: key.url, ...deviceEnv(key) }))); // sends batches: a stop waits for the end
   let did = null;
   try { did = JSON.parse(sent.out.trim().split("\n").reverse().find((line) => line.startsWith('{"resumed"')) ?? "null"); } catch { /* nothing pending, or an older hook */ }
   if (Number(did?.resumed) > 0) { say(); say(`  ✓ ${did.resumed} lines of earlier history that had not reached WorkTrust were sent; WorkTrust keeps them and rebuilds the days itself.`); }
@@ -1133,7 +1324,7 @@ async function history() {
   if (!key) fail("this computer is not coupled through the key file. Run npx worktrust first.");
   if (has("resume")) {
     if (!has("dry-run") && !has("history") && !(await ask("Resume previously approved metadata uploads? Lines held for review stay held.", false))) return;
-    const paths = await scripts(), sent = await run(paths["log-session.mjs"], ["--history", "--resume", ...(has("dry-run") ? ["--dry-run"] : []), ...(has("retry-review") ? ["--retry-review"] : [])], key.token, true, { WORKTRUST_MCP_URL: key.url, ...(key.device ? { WORKTRUST_DEVICE_KEY: key.device } : {}) });
+    const paths = await scripts(), sent = await run(paths["log-session.mjs"], ["--history", "--resume", ...(has("dry-run") ? ["--dry-run"] : []), ...(has("retry-review") ? ["--retry-review"] : [])], key.token, true, { WORKTRUST_MCP_URL: key.url, ...deviceEnv(key) });
     say(sent.out.trim()); process.exitCode = sent.code; return;
   }
   if (has("from-archive")) return offerArchive(await scripts(), key);
@@ -1141,7 +1332,7 @@ async function history() {
   if (has("from-folder")) { if (!flag("from-folder") || flag("from-folder").startsWith("--")) fail("--from-folder needs the copied folder's path"); await offerFolder(await scripts(), key, flag("from-folder")); return; }
   // ONE PATH (0.10.5): sending is re-measuring. On a computer WorkTrust has never heard from nothing is replaced, so it is a
   // plain send; after a failure, a merge or an older CLI, the same command replaces day by day. `--rebuild` still reads.
-  await offerHistory(await scripts(), key.token, key.device ?? null, key.url, true);
+  await offerHistory(await scripts(), key.token, key, key.url, true);
 }
 
 /**
@@ -1151,7 +1342,7 @@ async function history() {
  */
 async function offerArchive(paths, key) {
   const at = process.argv.indexOf("--from-archive"), named = process.argv[at + 1], dir = named && !named.startsWith("--") ? [named] : [];
-  const env = { WORKTRUST_MCP_URL: key.url, ...(key.device ? { WORKTRUST_DEVICE_KEY: key.device } : {}) };
+  const env = { WORKTRUST_MCP_URL: key.url, ...deviceEnv(key) };
   const plan = await sendShown(paths, ["--history", "--from-archive", ...dir, "--dry-run"], key.token, env);
   say();
   for (const line of plan.out.trim().split("\n").filter((text) => !text.startsWith(" ") && !text.startsWith("{") && !text.startsWith("}") && text.trim())) say(`  ${line}`);
@@ -1173,7 +1364,7 @@ const EXPORT_PRODUCT = { chatgpt: "ChatGPT", "claude-web": "Claude on the web" }
 /** The connector of the export's vendor (0.10.19): the only lines an export may withdraw are the ones this connector reported. */
 const EXPORT_CONNECTOR = { chatgpt: "ChatGPT", "claude-web": "Claude" };
 async function offerExport(paths, key, path) {
-  const env = { WORKTRUST_MCP_URL: key.url, ...(key.device ? { WORKTRUST_DEVICE_KEY: key.device } : {}) };
+  const env = { WORKTRUST_MCP_URL: key.url, ...deviceEnv(key) };
   const counted = await sendShown(paths, ["--history", "--export", path, "--dry-run", "--summary"], key.token, env);
   let found = null;
   try { found = JSON.parse(counted.out.trim().split("\n").pop()); } catch { /* no line: the export could not be read */ }
@@ -1259,7 +1450,7 @@ async function offerDownloads(paths, key) {
  * first, then one question; Enter is No; `--dry-run` stops before it; `--history` says yes in advance.
  */
 async function offerFolder(paths, key, dir) {
-  const env = { WORKTRUST_MCP_URL: key.url, ...(key.device ? { WORKTRUST_DEVICE_KEY: key.device } : {}) };
+  const env = { WORKTRUST_MCP_URL: key.url, ...deviceEnv(key) };
   const counted = await sendShown(paths, ["--history", "--from-folder", dir, "--dry-run", "--summary"], key.token, env);
   let found = null;
   try { found = JSON.parse(counted.out.trim().split("\n").pop()); } catch { /* no line: the folder could not be read */ }
@@ -1417,10 +1608,14 @@ async function disconnect() {
   for (const line of planLines(plan.out)) say(line);
   say("  2. The session hook comes out of ~/.claude/settings.json (and Codex's notify line and Antigravity's worktrust hook, when WorkTrust set them), credentials are removed (an encrypted empty slot keeps the OS-vault preference), and so is the record of what you agreed to (consent.json)");
   say("     but for one note of which account this computer fed (masked), so a later coupling by another account starts clean.");
-  say("  3. The key itself stays valid until you revoke it: WorkTrust → Sources → Devices → this computer → Revoke.");
+  say(`  3. ${DISCONNECT_ENDS}: first, while this computer still holds the key, so it works nowhere any more.`);
+  say(`  ${DISCONNECT_KEEPS}`);
   say();
   if (has("dry-run")) { say("  Dry run: nothing was changed."); return; }
   if (!(await ask("Continue?"))) { say("  Stopped. Nothing was changed."); return; }
+  // THE KEY ENDS FIRST (0.11.34; owner 2026-12-08): through its own door (api/cli/end), signed by this computer's device key.
+  let key = null; try { key = keyStore.load(); } catch { key = null; }
+  const ended = await endOwnKey(key);
   await critical(async () => { // ONE WRITE STEP (0.11.12): doors, hook, credentials, consent and the copies; a stop waits for its end
   await run(paths["setup-mcp.mjs"], ["--remove", "--write"], PLACEHOLDER);
   await run(paths["log-session.mjs"], ["--uninstall", "--purge"], PLACEHOLDER);
@@ -1428,8 +1623,13 @@ async function disconnect() {
   try { const mod = await import(pathToFileURL(paths["claude-mod.mjs"]).href); if (mod.modInstalled()) { mod.uninstallMod(); say("  ✓ The WorkTrust mod is out of Claude Code, and what it counted is deleted."); } } catch { /* never installed */ }
   if (removeCodexNotify()) say("  ✓ Codex no longer wakes the session hook.");
   if (removeAntigravityHook()) say("  ✓ Antigravity no longer wakes the session hook.");
-  previousNote.save(keyStore.load());
-  keyStore.erase();
+  if (removeCommand()) say("  ✓ The worktrust command is removed (~/.local/bin/worktrust).");
+  // NOTHING HERE STOPS A DISCONNECT HALF WAY (0.11.34; the owner's MacBook, 2026-12-08: 0.11.33 died at keyStore.erase()
+  // after the purge, KEY_STORE_BUSY under a lock nobody held, and the launcher called it a verification failure). The note,
+  // then the credential: erased when the store allows it, else the file itself goes; the key already ended above.
+  try { previousNote.save(key); } catch { /* the note is a courtesy for a later coupling */ }
+  eraseKeyFile();
+  try { rmSync(KEY_CHECK_FILE, { force: true }); } catch { /* gone */ }
   eraseConsent(); // 0.10.30: what was agreed goes with the coupling; a later connect asks again
 
   // Everything of ours on this computer goes; the folder too, when nothing else is left in it.
@@ -1437,7 +1637,63 @@ async function disconnect() {
   try { rmSync(HOME_DIR, { recursive: false }); } catch { /* not empty, or gone */ }
   });
   say();
-  say("  Done. Revoke the key in WorkTrust to finish.");
+  say(ended === "ended" ? "  ✓ The key ended in WorkTrust; it works nowhere any more."
+    : ended === "already" ? "  ✓ WorkTrust had already ended this key."
+    : ended === "none" ? "  ✓ This computer held no WorkTrust key."
+    : `  ! ${ended === "unbound" ? "This older key is not bound to this computer, so it cannot end itself" : ended === "unavailable" ? "This WorkTrust does not end a key from the CLI yet" : "WorkTrust could not be reached"}, so the key was not ended there: end it in WorkTrust → Sources → this computer → End coupling.`);
+  say("  ✓ Disconnected. This computer is out of WorkTrust; your account, your passport and your hours are as they were.");
+}
+/** THE DISCONNECT'S WORDS, ONCE (0.11.34): the screen and the menu's row say the same (cli-menu.mjs DISCONNECT_INFO). */
+const DISCONNECT_ENDS = "The key ends in WorkTrust";
+const DISCONNECT_KEEPS = "Disconnect does not sign you out of WorkTrust and does not touch your passport or your hours: it only takes this computer out.";
+/** End this computer's own key in WorkTrust → ended | already | none | unbound | unavailable (no door yet) | unreachable. Never throws. */
+async function endOwnKey(key) {
+  if (!key?.token) return "none";
+  if (!key.device) return "unbound";
+  try {
+    const url = `${new URL(key.url).origin}/api/cli/end`, body = "{}";
+    const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key.token}`, "user-agent": `worktrust-cli/${CLI_VERSION}`, ...proof(key.device, url, body, key.devicePq) }, body, redirect: "error", signal: AbortSignal.timeout(8000) });
+    if (response.status === 404) return "unavailable"; // a WorkTrust before release 79 has no such door yet
+    const answer = response.ok ? await response.json().catch(() => null) : null;
+    return answer?.ended === true ? (answer.already ? "already" : "ended") : "unreachable";
+  } catch { return "unreachable"; }
+}
+/**
+ * THE `worktrust` COMMAND (0.11.34; owner 2026-12-08: "stop typing npx worktrust"). On a yes at the end of connect (Enter is
+ * yes), a four-line shell script in ~/.local/bin/worktrust that runs the RETAINED, VERIFIED release this CLI installed in
+ * ~/.worktrust/verified: its launcher checks every file against the pinned release key on each start. `update` points it at
+ * the release it installs; disconnect removes it. A file of that name that is not ours is never touched. Not on Windows.
+ */
+const COMMAND_MARK = "# worktrust-command: runs the retained, verified WorkTrust release (npx worktrust disconnect removes it)";
+const commandFile = () => join(homedir(), ".local", "bin", "worktrust");
+const ourCommand = () => { try { return readFileSync(commandFile(), "utf8").includes(COMMAND_MARK); } catch { return false; } };
+const shellQuote = (text) => `'${String(text).replace(/'/g, "'\\''")}'`;
+function writeCommand() {
+  const file = commandFile(), temporary = `${file}.${randomBytes(6).toString("hex")}.tmp`;
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(temporary, `#!/bin/sh\n${COMMAND_MARK}\nexec ${[NODE, ...NODE_FLAGS, ...NODE_ARGS, STABLE].map(shellQuote).join(" ")} "$@"\n`, { mode: 0o755 });
+  renameSync(temporary, file);
+}
+/** After connect: offer it (or bring ours onto this release). → nothing; never fails the coupling. */
+async function offerCommand() {
+  if (OS === "windows" || has("dry-run") || !existsSync(STABLE)) return;
+  try {
+    if (existsSync(commandFile()) && !ourCommand()) { say("  ~/.local/bin/worktrust is another program's: left as it is."); return; }
+    if (!ourCommand() && !(await ask("Install the `worktrust` command for you (~/.local/bin), so `worktrust` replaces `npx worktrust`?", true))) return;
+    writeCommand();
+    say("  ✓ worktrust is a command now: it runs this computer's verified release, and update keeps it on the newest.");
+    const dir = dirname(commandFile());
+    if (!String(process.env.PATH ?? "").split(":").includes(dir)) say(`    ${dir} is not on your PATH yet: add  export PATH="$HOME/.local/bin:$PATH"  to your shell's profile, then open a new terminal.`);
+  } catch { say("  ! The worktrust command could not be written; npx worktrust works as before."); }
+}
+/** `update` keeps ours on the release it just installed; one it did not write is never touched. */
+function refreshCommand() { try { if (OS !== "windows" && ourCommand() && existsSync(STABLE)) writeCommand(); } catch { /* npx worktrust still works */ } }
+/** disconnect: ours goes; another program's stays. → whether it went. */
+function removeCommand() { try { if (ourCommand()) { rmSync(commandFile()); return true; } } catch { /* left */ } return false; }
+/** The credential goes: the store's erase (it keeps an encrypted empty slot), tried three times, else the file itself. */
+function eraseKeyFile() {
+  for (let tries = 0; tries < 3; tries += 1) { try { keyStore.erase(); return; } catch { /* a live writer: the store waited; once more */ } }
+  try { rmSync(KEY_FILE, { force: true }); } catch { /* nothing more can be done here */ }
 }
 
 /**
@@ -1486,8 +1742,12 @@ async function status() {
   say(door ? `  Claude Code: coupled (${door[1].url ?? "through the local bridge"})` : "  Claude Code: not coupled. Run `npx worktrust connect`.");
   const key = keyStore.load();
   say(`  Credential storage: ${keyStore.protected() ? "OS vault + encrypted local file" : "private local file; use worktrust protect-key after updating"}`);
-  say(key ? `  Key: in ${KEY_PLACE}, ${key.device ? "bound to this computer, " : ""}last renewed ${String(key.renewedAt ?? "").slice(0, 10) || "never"}` : "  Key: not on this computer (or written into the apps' settings with --direct)");
+  say(key ? `  Key: in ${KEY_PLACE}, ${key.device ? (key.pqBound ? "bound to this computer (Ed25519 and post-quantum ML-DSA-65), " : "bound to this computer, ") : ""}last renewed ${String(key.renewedAt ?? "").slice(0, 10) || "never"}` : "  Key: not on this computer (or written into the apps' settings with --direct)");
   if (key) say(key.account ? `  Account: ${key.account}${key.coupledAt ? `, coupled ${String(key.coupledAt).slice(0, 10)}` : ""}` : "  Account: not recorded yet (coupled before 0.6.9; filled in by itself at the next contact with WorkTrust)");
+  // THE CONNECTION, ASKED (0.11.34): one check with WorkTrust at most every ten minutes, not kept by status (it only reads);
+  // offline is "not checked", never "connected"; a refused or copied key is said plainly and names connect.
+  const standing = key ? await keyStanding(key, { keep: false }) : null;
+  say(`  Connection: ${standingText(standing, PAINT, key?.coupledAt)}${standing === "refused" || standing === "moved" ? " · npx -y worktrust connect couples this computer" : ""}`);
   say(sessionHookHere() ? "  Session hook: installed" : "  Session hook: not installed");
   if (typeof globalThis.WebSocket !== "function") say(`  Remote Agent: needs Node 22.4 or later (this is ${process.versions.node})`);
   say(`  AI work lines: ${doorLine()}`);
@@ -1588,7 +1848,7 @@ async function gitCommits() {
     if (!key || !url) return null;
     const text = JSON.stringify({ ...body, cli_version: CLI_VERSION });
     try {
-      const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key.token}`, "user-agent": `worktrust-cli/${CLI_VERSION}`, ...proof(key.device, url, text) }, body: text, redirect: "error", signal: AbortSignal.timeout(30_000) });
+      const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key.token}`, "user-agent": `worktrust-cli/${CLI_VERSION}`, ...proof(key.device, url, text, key.devicePq) }, body: text, redirect: "error", signal: AbortSignal.timeout(30_000) });
       if (response.status === 200) return await response.json();
       // A fair-use refusal (0.10.34, docs/FAIR-USE.md §2): its own sentence, said as it is; the commits stay for the next run.
       if (response.status === 429 || response.status === 503) {
@@ -1666,7 +1926,7 @@ async function followDoorWish(key) {
   let wish = null, doorClock = NaN;
   try {
     const url = new URL("/api/cli/door", key.url).href, body = doorBody(key);
-    const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key.token}`, "user-agent": `worktrust-cli/${CLI_VERSION}`, ...proof(key.device, url, body) }, body, redirect: "error", signal: AbortSignal.timeout(3000) });
+    const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key.token}`, "user-agent": `worktrust-cli/${CLI_VERSION}`, ...proof(key.device, url, body, key.devicePq) }, body, redirect: "error", signal: AbortSignal.timeout(3000) });
     if (response.ok) { wish = await response.json(); doorClock = Date.parse(response.headers.get("date") ?? ""); }
   } catch { /* offline: asked again next time */ }
   saveDoorState({ checkedAt: new Date().toISOString() });
@@ -1679,7 +1939,7 @@ async function followDoorWish(key) {
   const done = await run(paths["setup-mcp.mjs"], wish.mode === "hours_only" ? ["--remove", "--write"] : ["--write", "--bridge", STABLE], key.token, true);
   if (done.code !== 0) return;
   saveDoorState({ mode: wish.mode, asked: state?.asked ?? new Date().toISOString() });
-  await accepted(key.url, key.token, key.device, doorModeAgent());
+  await accepted(key.url, key.token, key.device, doorModeAgent(), key.devicePq);
 }
 /**
  * A KEY COUPLED BEFORE 0.6.9 FILLS ITS OWN ACCOUNT (CLI 0.11.27; the owner's iMac, 2026-11-26: "Account not recorded: run Check
@@ -1722,7 +1982,7 @@ async function askAccount(key) {
   if (!key?.device) return null;
   try {
     const url = new URL("/api/cli/door", key.url).href, body = doorBody(key);
-    const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key.token}`, "user-agent": `worktrust-cli/${CLI_VERSION}`, ...proof(key.device, url, body) }, body, redirect: "error", signal: AbortSignal.timeout(3000) });
+    const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key.token}`, "user-agent": `worktrust-cli/${CLI_VERSION}`, ...proof(key.device, url, body, key.devicePq) }, body, redirect: "error", signal: AbortSignal.timeout(3000) });
     const answer = response.ok ? await response.json() : null, account = answer?.account;
     await keepPhoneApp(answer); await fillAccount(key, account);
     if (!account || typeof account !== "object") return null;
@@ -1748,7 +2008,7 @@ async function followMeasureWish(key, wish) {
   const here = measureState();
   if (MEASURES.includes(wish?.measure) && wish.measure !== (here?.state ?? "active") && Date.parse(wish.measureAt) > Date.parse(here?.since ?? 0)) saveMeasureState({ state: wish.measure, since: new Date().toISOString(), reported: null });
   const now = measureState();
-  if (now && now.reported !== now.since && (await accepted(key.url, key.token, key.device, doorModeAgent())) === true) saveMeasureState({ reported: now.since });
+  if (now && now.reported !== now.since && (await accepted(key.url, key.token, key.device, doorModeAgent(), key.devicePq)) === true) saveMeasureState({ reported: now.since });
 }
 /**
  * TURNED ON, IT UPDATES ITSELF (owner, 2026-11-05; 0.10.37; SECURITY.md "Updating itself when you turn it on"). When the owner
@@ -1788,7 +2048,7 @@ async function followUpdateWish(key, wish, doorClock = NaN, agentEnv = AGENT_ENV
     }
   }
   const said = updateSaid();
-  if (said && (await accepted(key.url, key.token, key.device, doorModeAgent())) === true) saveUpdateState({ reported: Number(said.split(".")[1]) });
+  if (said && (await accepted(key.url, key.token, key.device, doorModeAgent(), key.devicePq)) === true) saveUpdateState({ reported: Number(said.split(".")[1]) });
 }
 /** `worktrust self-update`: started by the hook, acts only on an instruction it recorded (update.json, pending). */
 async function selfUpdate(agentEnv) {
@@ -1816,7 +2076,7 @@ async function doorCommand(sub) {
     say("  ✓ The WorkTrust door is back: your AI can log finished work from now on. Nothing from the time it was off is sent.");
   }
   });
-  const reported = await accepted(key.url, key.token, key.device, doorModeAgent());
+  const reported = await accepted(key.url, key.token, key.device, doorModeAgent(), key.devicePq);
   say(reported === true ? "  ✓ WorkTrust was told the mode (shown under Sources, Devices)." : "  ! Kept here; WorkTrust is told on the next connection.");
   doubleDoorNotice();
   say("  Quit your AI apps completely and open them again.");
@@ -1893,6 +2153,7 @@ function help() {
   say("    --archive [dir]      a local, metadata-only, hash-chained record of the measured days (~/AI-Evidence)");
   say("    --verify [dir]       check that record: every hash, the chain, each day's root and signature");
   say("    --summary [dir]      hours, tokens per model, cache share and parallel sessions, counted from that record");
+  if (agentGuard) { say(); for (const line of agentGuard.AGENT_NOTICE) say(`  ${line}`); }
 }
 
 // THE BARE COMMAND COUPLES (owner, 2026-10-03: "zo kort mogelijk"). `npx worktrust` on a computer
@@ -1914,9 +2175,18 @@ const remoteAct = command === "remote" && args[args.indexOf("remote") + 1] !== "
 // A project's mode is the person's (2026-11-09): an agent could otherwise set a confidential folder back to normal; `project list` only reads.
 const projectAct = command === "project" && ![undefined, "list"].includes(args[args.indexOf("project") + 1]);
 // E-mail (2026-11-24, MAIL.md) is the person's: an agent neither reads which accounts are here nor adds or removes one.
-if (agentShell && (PERSON_ONLY.has(command) || doorSwitch || remoteAct || projectAct || command === "mail")) {
+// 0.11.34 (owner, 2026-12-08; docs/AGENT-GUARD.md §2, agent-guard.mjs): a command that sends to, replaces in or changes what feeds
+// the record also stops, in the account's own home, under an AI agent's process (its markers unset) or with no terminal on stdin
+// and stdout. The two signals are the person's terminal, not a proof: the server stays the control.
+const personAct = PERSON_ONLY.has(command) || doorSwitch || remoteAct || projectAct || command === "mail";
+const guard = personAct && !agentShell ? agentGuard : null;
+const notPerson = !personAct ? null : agentShell ? { why: "marker", name: agentShell }
+  : guard?.notThePerson({ record: guard.recordAct(command, args), ownHome: homedir() === userInfo().homedir, stdinTTY: process.stdin.isTTY === true, stdoutTTY: process.stdout.isTTY === true }) ?? null;
+if (notPerson) {
   say();
-  say(`  worktrust${command === "default" ? "" : ` ${command}`} is run by the person, in their own terminal, never by an AI agent for them (this shell is an agent's: ${agentShell}).`);
+  const name = `worktrust${command === "default" ? "" : ` ${command}`}`;
+  if (notPerson.why === "terminal") say(`  ${name} sends to or changes your WorkTrust record, so it is run by the person, in their own terminal (here stdin and stdout are not a terminal).`);
+  else say(`  ${name} is run by the person, in their own terminal, never by an AI agent for them (${notPerson.why === "marker" ? "this shell is an agent's" : "it runs under an AI agent's process"}: ${notPerson.name}).`);
   say("  Nothing was read, sent or changed. See AGENTS.md in the package: https://www.npmjs.com/package/worktrust");
   return (process.exitCode = 3);
 }
@@ -1957,7 +2227,9 @@ if (command === "default" && BUNDLED && (await import("./cli-menu.mjs")).menuWan
   const stoppable = Boolean(superviseChild) && moduleExecutable(HERE) === process.execPath;
   const runCli = (cliArgs) => new Promise((resolve) => {
     const keys = readsOnly(cliArgs) ? { WORKTRUST_MENU_KEYS: "menu" } : {};
-    const child = spawn(moduleExecutable(HERE), [...moduleArgs(HERE, "worktrust.mjs", cliArgs)], { stdio: stoppable ? ["inherit", "inherit", "inherit", "ipc"] : "inherit", env: { ...process.env, WORKTRUST_MENU: "off", WORKTRUST_RELAYED: "1", ...(stoppable ? { WORKTRUST_MENU_CHILD: "1", ...keys } : {}), ...(has("no-color") || has("no-colour") ? { NO_COLOR: "1" } : {}) } });
+    // 0.11.34 (cli-stop.mjs menuChildPlace): Update and Connect run from home, without what npx added for the folder it was typed in.
+    const place = menuChildPlace(cliArgs, { cwd: process.cwd(), home: homedir(), env: process.env });
+    const child = spawn(moduleExecutable(HERE), [...moduleArgs(HERE, "worktrust.mjs", cliArgs)], { cwd: place.cwd, stdio: stoppable ? ["inherit", "inherit", "inherit", "ipc"] : "inherit", env: { ...place.env, WORKTRUST_MENU: "off", WORKTRUST_RELAYED: "1", ...(stoppable ? { WORKTRUST_MENU_CHILD: "1", ...keys } : {}), ...(has("no-color") || has("no-colour") ? { NO_COLOR: "1" } : {}) } });
     const watch = stoppable ? superviseChild(child) : null;
     const release = watch && keys.WORKTRUST_MENU_KEYS ? menuKeys(process.stdin, { onEsc: watch.stop, onCtrlC: () => { try { child.kill("SIGINT"); } catch { /* gone */ } } }) : () => {};
     child.on("error", () => { release(); resolve(1); });
@@ -1971,7 +2243,9 @@ if (command === "default" && BUNDLED && (await import("./cli-menu.mjs")).menuWan
     // THE SUMMARY'S FACTS (0.11.9): what this computer's own files say, never the key: its name, the day it was coupled, whether
     // the session hook stands in Claude Code's settings, and how many AI apps' doors the person agreed to (the consent record).
     let apps = null; try { apps = Object.keys(JSON.parse(readPrivateFile(CONSENT_FILE) ?? "null")?.entries ?? {}).filter((name) => name.startsWith("door:")).length; } catch { apps = null; }
-    return { version: CLI_VERSION, installed: stableVersion(), latest, latestKnown, connected: Boolean(key), account: key?.account ?? null, door: doorOff() ? "off" : "on",
+    // THE KEY'S STANDING (0.11.34): one check with WorkTrust at most every ten minutes (keyStanding); offline is "not checked".
+    const standing = key ? await keyStanding(key) : null;
+    return { version: CLI_VERSION, installed: stableVersion(), latest, latestKnown, connected: Boolean(key), standing, account: key?.account ?? null, door: doorOff() ? "off" : "on",
       host: hostname().replace(/\.local$/i, ""), since: key?.coupledAt ?? null, hook: sessionHookHere(), apps,
       plan: key ? account?.plan ?? null : null, remoteAccess: key ? account?.remoteAccess ?? null : null, upgrade: key ? account?.upgrade ?? null : null };
   };

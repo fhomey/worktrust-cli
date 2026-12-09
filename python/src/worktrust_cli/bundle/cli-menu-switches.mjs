@@ -62,3 +62,16 @@ export function defaultRootItem(on, run = () => true) {
   return { label: `Desktop/WorkTrust: ${word(on)}`, hint: `npx worktrust remote roots default ${on ? "off" : "on"}`, info: on ? "Off keeps the folder and its projects. Enter turns it off." : "A phone's New session makes projects in ~/Desktop/WorkTrust.", run: () => run(["remote", "roots", "default", on ? "off" : "on"]),
     confirm: ask("the default folder", "A phone's New session makes its project in ~/Desktop/WorkTrust, a root of this computer.", "The folder is made and added as a root. You confirm with y at the next step.", "It is no longer a root. The folder and its projects stay on disk.", !on) };
 }
+
+/**
+ * A KEY THAT NO LONGER COUPLES THIS COMPUTER (CLI 0.11.34; owner 2026-12-08: the MacBook's menu read "connected" for a week
+ * after WorkTrust refused its key). `state.standing` refused or moved → Connect comes first, saying why; connect replaces
+ * the old key without a disconnect (worktrust.mjs connect). Anything else → no row.
+ */
+export function keyLostRows(state, open) {
+  if (!state?.connected || !["refused", "moved"].includes(state.standing)) return [];
+  const moved = state.standing === "moved";
+  return [{ label: "Connect this computer", note: { text: moved ? "key from another computer" : "key refused", tone: "red" }, hint: "npx worktrust connect", info: moved ? "This key came from another computer. Enter couples this one." : "WorkTrust refused this key. Enter couples this computer again.", run: () => open(["connect"]) }];
+}
+/** The disconnect row's sentence, as the disconnect screen says it (worktrust.mjs DISCONNECT_ENDS). */
+export const DISCONNECT_INFO = "Ends its key in WorkTrust, then takes it out here. It asks.";

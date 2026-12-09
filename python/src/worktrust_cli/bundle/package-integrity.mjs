@@ -3,6 +3,8 @@ import { createHash, createPublicKey, verify, randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, mkdirSync, writeFileSync, renameSync, rmSync, constants, openSync, closeSync, fstatSync, fchmodSync, readSync, fsyncSync } from 'node:fs';
 import { join, dirname, basename, isAbsolute } from 'node:path';
 
+/** The ML-DSA-65 release keys (FIPS 204), SPKI PEM by the SHA-256 of their DER; empty until the owner pins one. */
+export const RELEASE_PQ_KEYS = {}; // GENERATED_RELEASE_PQ_KEYS
 export const RELEASE_KEYS = {"608168ccdef72562fc91f9c0f9f2c2d6876bece7f7362cb545b818f7947da6b5":"-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAxe/h8yLe+e4iKYSx/2lzS7MgHIgzM+mi1XjofW1VKo4=\n-----END PUBLIC KEY-----\n"}; // GENERATED_RELEASE_KEYS
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const canonical = value => {
@@ -33,6 +35,30 @@ function filesIn(root, prefix = '') {
     return stat.isDirectory() ? filesIn(path, prefix + name + '/') : [prefix + name];
   });
 }
+/**
+ * THE POST-QUANTUM HALF OF A RELEASE (0.11.34, owner 2026-12-08; docs/POST-QUANTUM.md "The CLI"). Beside each signed manifest
+ * (package-release.json, engine-release.json) a release signed with an ML-DSA-65 key carries <name>-pq.json: {keyId,
+ * signature} over `worktrust:package-pq:1\n` and the canonical payload WITHOUT the half's own file entry (an npm or Python
+ * manifest lists every file, the half included, so a verifier that predates it still accepts the release). Both must
+ * verify: a verifier that pins an ML-DSA key refuses a release without the half, with a half by an unpinned key, and with a
+ * bent one. A verifier that pins none (every release before the owner adds the key) leaves the half to the next one; a Node
+ * without ML-DSA (before 24.6) checks the half's shape and its pinned key, and verifies Ed25519 alone, as today.
+ */
+const ML_DSA_65_SPKI = Buffer.from('308207b2300b0609608648016503040312038207a100', 'hex');
+const mlDsaHere = () => { try { return createPublicKey({ key: Buffer.concat([ML_DSA_65_SPKI, Buffer.alloc(1952, 1)]), format: 'der', type: 'spki' }).asymmetricKeyType === 'ml-dsa-65'; } catch { return false; } };
+function verifyPostQuantum(root, name, payload) {
+  if (!Object.keys(RELEASE_PQ_KEYS).length) return false;
+  const path = join(root, name);
+  if (!existsSync(path) || regular(path).size > 65536) throw Error('PACKAGE_UNTRUSTED_SIGNATURE');
+  const half = JSON.parse(readFileSync(path, 'utf8'));
+  if (!exact(half, ['keyId', 'signature']) || !Object.hasOwn(RELEASE_PQ_KEYS, half.keyId) || !/^[A-Za-z0-9_-]{4412}$/.test(half.signature)) throw Error('PACKAGE_UNTRUSTED_SIGNATURE');
+  if (!mlDsaHere()) return false;
+  const key = createPublicKey(RELEASE_PQ_KEYS[half.keyId]);
+  const files = Object.fromEntries(Object.entries(payload.files).filter(([file]) => file !== name));
+  if (key.asymmetricKeyType !== 'ml-dsa-65' || hash(key.export({ format: 'der', type: 'spki' })) !== half.keyId
+    || !verify(null, Buffer.from('worktrust:package-pq:1\n' + canonical({ ...payload, files })), key, Buffer.from(half.signature, 'base64url'))) throw Error('PACKAGE_UNTRUSTED_SIGNATURE');
+  return true;
+}
 export function verifyPackage(root, kind = 'npm') {
   const signatureName = kind === 'engine' ? 'engine-release.json' : 'package-release.json';
   const path = join(root, signatureName);
@@ -45,6 +71,7 @@ export function verifyPackage(root, kind = 'npm') {
   const m = signed.payload;
   if (!exact(m, ['format', 'kind', 'version', 'files']) || m.format !== 'worktrust-package/1' || m.kind !== kind || !/^\d+\.\d+\.\d+$/.test(m.version)
     || !m.files || Array.isArray(m.files) || typeof m.files !== 'object' || Object.keys(m.files).length > 2000 || !Object.hasOwn(m.files, kind === 'python' ? 'bundle/worktrust.mjs' : 'worktrust.mjs')) throw Error('PACKAGE_INVALID_MANIFEST');
+  const postQuantum = verifyPostQuantum(root, signatureName.replace(/\.json$/, '-pq.json'), m);
   const expected = Object.keys(m.files).sort();
   for (const name of expected) {
     if (!safe(name) || name === signatureName || !/^[a-f0-9]{64}$/.test(m.files[name])) throw Error('PACKAGE_INVALID_MANIFEST');
@@ -56,7 +83,7 @@ export function verifyPackage(root, kind = 'npm') {
   const found = filesIn(root).filter(name => (kind !== 'python' || !name.split('/').includes('__pycache__')) && name !== signatureName && (kind !== 'engine' || name.endsWith('.mjs'))).sort();
   if (JSON.stringify(found) !== JSON.stringify(expected)) throw Error('PACKAGE_FILE_LIST_CHANGED');
   if (/const CLI_VERSION = "([^"]+)";/.exec(readFileSync(join(root, kind === 'python' ? 'bundle/worktrust.mjs' : 'worktrust.mjs'), 'utf8'))?.[1] !== m.version) throw Error('PACKAGE_VERSION_MISMATCH');
-  return { manifest: m, identity: hash(readFileSync(path)), signatureName };
+  return { manifest: m, identity: hash(readFileSync(path)), signatureName, postQuantum };
 }
 export function installSignedPackage(source, home) {
   const checked = verifyPackage(source), store = join(home, 'verified');

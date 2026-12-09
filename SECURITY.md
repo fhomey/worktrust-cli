@@ -62,8 +62,9 @@ private transcripts or account data in a public issue.
   A server error is not evidence that a credential works.
 - The key can submit metadata to your record and cannot read it back. It ends when you revoke it,
   and by itself 90 days after its last use.
-- Local `disconnect` is distinct from server revocation and archive deletion. Revoke through
-  WorkTrust's device settings when the server credential must stop working.
+- `disconnect` (0.11.34) ends the key on the server first, through `api/cli/end`: the key and a fresh signature of the device
+  key bound to it, the nonce spent once; that door ends the bearer's own row and nothing else. Offline, or for a key not
+  bound to its computer, it says so, and the key is revoked through WorkTrust's device settings. It is not archive deletion.
 
 ## Decoy credentials (the next release; owner 2026-11-15)
 

@@ -2,7 +2,7 @@
  * No attestation: signed input remains subject to the server's claim-specific trust gates.
  */
 import { createCipheriv, createDecipheriv, createPrivateKey, createPublicKey, randomBytes } from 'node:crypto';
-import { rmSync } from 'node:fs';
+import { lstatSync, rmSync } from 'node:fs';
 import { readPrivateFile, writePrivateFile, createPrivateFile } from './package-integrity.mjs';
 import { nativeKeyStore } from './credential-vault.mjs';
 const FORMAT = 'worktrust-os-key/1';
@@ -50,13 +50,43 @@ function seal(vault, reference, entry) {
     return JSON.stringify({ format: FORMAT, provider: reference.provider, id: reference.id, iv: iv.toString('hex'), tag: cipher.getAuthTag().toString('hex'), ciphertext: ciphertext.toString('base64') });
   } finally { key.fill(0); }
 }
+/**
+ * THE LOCK A STOPPED WRITER LEFT (CLI 0.11.34; the owner's MacBook, 2026-12-08). `<key file>.lock` names the process that
+ * holds it. Before 0.11.34 a lock left by a process ended mid-save (a hook its AI app killed, a SIGKILL) refused every later
+ * save with KEY_STORE_BUSY, for good, and `update` stopped at its first renewal. Now a lock whose process is gone, or older
+ * than a minute (a save takes seconds), is taken over; one a live process holds is waited for, three seconds at most, then
+ * KEY_STORE_BUSY as before. A lock that is not a private regular file is never touched (readPrivateFile refuses it).
+ */
+const LOCK_STALE_MS = 60_000, LOCK_WAIT_MS = 3000;
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+function staleLock(lock) {
+  try {
+    const seen = lstatSync(lock), pid = JSON.parse(readPrivateFile(lock) ?? 'null')?.pid;
+    let gone = !Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid; // our own pid here is an earlier process's: a save never nests
+    if (!gone) { try { process.kill(pid, 0); } catch (error) { gone = error.code === 'ESRCH'; } }
+    return gone || Date.now() - seen.mtimeMs > LOCK_STALE_MS ? seen : null;
+  } catch { return null; }
+}
 export function createCredentialStore(file, vault = nativeKeyStore()) {
   const read = () => decode(readPrivateFile(file));
   function locked(action) {
-    const lock = `${file}.lock`;
-    try { createPrivateFile(lock, JSON.stringify({ pid: process.pid })); }
-    catch (error) { throw Error(error.code === 'EEXIST' ? 'KEY_STORE_BUSY' : 'KEY_FILE_UNSAFE'); }
-    try { return action(); } finally { rmSync(lock); }
+    const lock = `${file}.lock`, until = Date.now() + LOCK_WAIT_MS;
+    for (let takeovers = 0; ;) {
+      try { createPrivateFile(lock, JSON.stringify({ pid: process.pid })); break; }
+      catch (error) {
+        if (error.code !== 'EEXIST') throw Error('KEY_FILE_UNSAFE');
+        const stale = takeovers < 3 ? staleLock(lock) : null;
+        if (stale) {
+          takeovers += 1;
+          // Only the lock that was judged stale, never one a live process made since.
+          try { const now = lstatSync(lock); if (now.ino === stale.ino && now.mtimeMs === stale.mtimeMs) rmSync(lock); } catch { /* gone already */ }
+          continue;
+        }
+        if (Date.now() >= until) throw Error('KEY_STORE_BUSY');
+        pause(100);
+      }
+    }
+    try { return action(); } finally { rmSync(lock, { force: true }); }
   }
   return {
     load() { return open(vault, read()); },

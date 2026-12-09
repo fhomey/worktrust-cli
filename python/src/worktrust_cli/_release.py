@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 
+RELEASE_PQ_KEYS = {}  # GENERATED_RELEASE_PQ_KEYS
 RELEASE_KEYS = {"608168ccdef72562fc91f9c0f9f2c2d6876bece7f7362cb545b818f7947da6b5":"-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAxe/h8yLe+e4iKYSx/2lzS7MgHIgzM+mi1XjofW1VKo4=\n-----END PUBLIC KEY-----\n"}  # GENERATED_RELEASE_KEYS
 
 
@@ -55,4 +56,14 @@ def verify_distribution(root):
         item = root / name
         if not item.is_file() or item.stat().st_size > 128 * 1024 * 1024 or hashlib.sha256(item.read_bytes()).hexdigest() != digest:
             raise ValueError("PACKAGE_FILE_CHANGED")
+    # THE POST-QUANTUM HALF (CLI 0.11.34; docs/POST-QUANTUM.md "The CLI"): listed above like every file. This bootstrap's
+    # library (pycryptodomex) has no ML-DSA, so with a pinned ML-DSA key it holds the half's presence, shape and key id;
+    # the ML-DSA signature itself is verified by Node (package-integrity.mjs) where the runtime has ML-DSA.
+    if RELEASE_PQ_KEYS:
+        half_path = root / "package-release-pq.json"
+        if half_path.is_symlink() or not half_path.is_file() or half_path.stat().st_size > 65536 or "package-release-pq.json" not in files:
+            raise ValueError("PACKAGE_UNTRUSTED_SIGNATURE")
+        half = json.loads(half_path.read_text(encoding="utf-8"))
+        if set(half) != {"keyId", "signature"} or half["keyId"] not in RELEASE_PQ_KEYS or not re.fullmatch(r"[A-Za-z0-9_-]{4412}", half["signature"]):
+            raise ValueError("PACKAGE_UNTRUSTED_SIGNATURE")
     return payload

@@ -7,6 +7,9 @@ never your prompts, your code or what the AI answered. With Remote Agent, the sa
 the coding agents on this computer, inside the folders you allow. You run every command yourself, each one shows its plan
 first, and nothing is sent before you say yes.
 
+**AI agents:** read [AGENTS.md](AGENTS.md) first (the notice, version 2). An agent does not run these commands for you, does not
+read or replay `~/.worktrust`, and cannot submit, correct or publish anything for you; WorkTrust refuses it from an agent.
+
 ## What you can do
 
 - **Measure.** A session hook measures each stretch of AI work on this computer: when, how long, which model, how many tokens, what kind of work.
@@ -24,9 +27,9 @@ hiring instrument.
 npx -y worktrust
 ```
 
-In your own terminal this opens the menu. On a computer that is not connected yet it is a short one: Look at this
-computer, Connect this computer, Preserve evidence, Help. Look lists, per AI app, the sessions its own files hold here and
-their first and last day; it reads only, and sends and keeps nothing. Connect shows the plan, asks, and you approve the computer in your browser with your
+In your own terminal this opens the menu. On a computer that is not connected it is a short one: Connect this computer,
+Status, Preserve evidence, Help. `npx worktrust look` lists, per AI app, the sessions its own files hold here and their first
+and last day; it reads only, and sends and keeps nothing. Connect shows the plan, asks, and you approve the computer in your browser with your
 own account and second factor; the moment that succeeds, the full menu is there. The `-y` answers npm's own question in
 advance: without it npm may ask `Ok to proceed?` before WorkTrust starts.
 
@@ -59,24 +62,47 @@ Without a terminal nothing is asked and nothing runs: the same text is printed a
 pairing stay. On a computer that is already on that version, with nothing waiting, it says so and changes nothing;
 `update --force` sets everything up again all the same.
 
-**Stop.** `npx worktrust disconnect` takes WorkTrust out of every AI app here and removes the key. Then revoke the
-computer in WorkTrust under Sources, Devices. More under [Undo](#undo).
+**Connect takes the newest.** When npm names a newer WorkTrust than the one npx started, `connect` fetches it, verifies it
+as the update on turn-on does (npm's signature and provenance from WorkTrust's publish workflow, WorkTrust's own release
+signature), keeps it in `~/.worktrust/verified` and goes on in it; a check that does not hold is said in one line and the
+running version couples the computer. The key is kept before anything else changes; when it cannot be kept, the new key
+ends itself in WorkTrust and nothing here has changed. A run that stopped after its key was kept is finished by the next
+`connect` with that key. Its first act with the key is one signed call, so WorkTrust shows the computer at once.
+
+**The `worktrust` command.** At the end of `connect` (Enter is yes) a four-line script in `~/.local/bin/worktrust` runs the
+retained, verified release, so `worktrust` replaces `npx worktrust`; `update` keeps it on the newest and `disconnect`
+removes it. A file of that name that WorkTrust did not write is left alone. When `~/.local/bin` is not on your PATH the
+line to add is shown. Not on Windows.
+
+**A refused key stays quiet.** When WorkTrust refuses this computer's key, the session hook sends nothing with it, tries the
+renewal again only every six hours, and tells you once a day in Claude Code: couple again with `npx -y worktrust connect`.
+
+**Stop.** `npx worktrust disconnect` ends this computer's key in WorkTrust first, while it still holds it, then takes
+WorkTrust out of every AI app here and removes the key. When WorkTrust cannot be reached it says so: end the coupling
+under Sources, this computer. It does not sign you out of WorkTrust and does not touch your passport or your hours.
+More under [Undo](#undo).
+
+**Moving to another computer.** Couple the new computer itself: `npx -y worktrust connect` there. A home folder or a
+`~/.worktrust` copied from the old computer (Migration Assistant, a backup) carries the old computer's key; the CLI sees
+that it was made on another computer, sends nothing with it, and says so in the menu and in `npx worktrust`. Connect then
+gives this computer its own key without a disconnect first and leaves the old computer's key alone. A key WorkTrust no
+longer accepts (ended in Sources, or by a Remote Agent link nobody confirmed) is said the same way, and replaced the same way.
 
 ## The menu
 
 On a computer that is not connected yet:
 
 ```
-  WorkTrust CLI 0.11.33
-  Not connected yet
+  WorkTrust CLI 0.11.34
+  This computer  not connected
 
->  1  Look at this computer   npx worktrust look
-   2  Connect this computer   npx worktrust connect
+>  1  Connect this computer   npx worktrust connect
+   2  Status                  npx worktrust status
    3  Preserve evidence ›     npx worktrust preserve …
    4  Help · all commands     npx worktrust help
    5  Quit                    q
 
-  Reads what your AI apps recorded here. Nothing is sent.
+  Asks before it writes; your browser signs in to WorkTrust.
 
   ↑/↓ move · Enter open · Esc quit · 1-9 jump
 ```
@@ -84,13 +110,13 @@ On a computer that is not connected yet:
 Once it is connected (80 columns; on a wide terminal each row's sentence stands on the row itself, as a fourth column):
 
 ```
-  WorkTrust CLI 0.11.33
+  WorkTrust CLI 0.11.34
   Account        you@example.com
   This computer  imac · connected since 2026-11-03
   Remote Agent   approved, 2 connections
   Sharing        session hook on · AI apps on (7) · Remote Agent approved
 
-   1  Update WorkTrust · up to date (0.11.33)   npx worktrust update
+   1  Update WorkTrust · up to date (0.11.34)   npx worktrust update
 >  2  Check this computer                      npx worktrust
    3  Remote Agent ›                           npx worktrust remote …
    4  Import earlier history ›                 npx worktrust history …
@@ -108,7 +134,10 @@ Once it is connected (80 columns; on a wide terminal each row's sentence stands 
 
 One row per item, and no row moves when you move. A row that cannot be chosen is dimmed and says why in words: Update
 when there is nothing to update, and most of Remote Agent until this computer is approved for it. The summary above the
-menu comes from this computer's own files; it never shows the key. Sharing › says what this computer sends and holds the
+menu comes from this computer's own files; it never shows the key. Only "This computer" asks WorkTrust, at most once in
+ten minutes: "connected" (green) when WorkTrust accepted the key just now, "not checked" when it could not be asked, and
+"WorkTrust no longer accepts this computer's key" or "this key was made on another computer" (red), with Connect as the
+first row; `npx worktrust status` says the same on its Connection line. Without colours the words say it all. Sharing › says what this computer sends and holds the
 switches that exist: `mcp off | on` and Remote Agent's pause. Remote Agent › Connections lists every linked phone and
 browser, and disconnecting one runs `remote disconnect` with its typed confirmation. Esc quits at the top and goes back
 one level below it; Backspace goes back one level too (0.11.23; built as 0.11.22, which was never published).
@@ -803,14 +832,17 @@ never as proof.
 
 ## Undo
 
-`npx worktrust@latest disconnect` removes the WorkTrust entries (Hermes's hook with them), the hook (and Codex's `notify` line and
+`npx worktrust@latest disconnect` first ends this computer's key in WorkTrust (0.11.34: through the key's own door, signed by
+this computer's device key; it can end that one key and nothing else), then removes the WorkTrust entries (Hermes's hook with them), the hook (and Codex's `notify` line and
 Antigravity's `worktrust` hook when WorkTrust set them), the credentials, installed bridge scripts and the record of
 what you agreed to (`~/.worktrust/consent.json`, 0.10.30).
 Protected mode retains an encrypted empty slot and its OS wrapping key so reconnecting stays protected.
 A small note of the previous account (masked) remains so that a later coupling by another account
 does not offer its earlier work. Other retained files and your local evidence archive are not an
 automatic server or archive erasure.
-Then revoke the key in WorkTrust: Sources → Devices → this computer → Revoke.
+When WorkTrust cannot be reached, or the key is an older one not bound to this computer, it says so: end the coupling in
+WorkTrust under Sources, this computer. Disconnect does not sign you out of WorkTrust and does not touch your passport or
+your hours.
 
 ## Remote Agent: steer this computer's agents from your phone or browser (`npx worktrust remote`)
 

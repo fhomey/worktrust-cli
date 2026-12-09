@@ -77,6 +77,8 @@ export function installRuntime(runtime, engine, home, moduleNames) {
     contents.set(`engine/${name}`, checkedBytes(join(engine, name)));
   }
   if (existsSync(join(engine, "engine-release.json"))) contents.set("engine/engine-release.json", checkedBytes(join(engine, "engine-release.json")));
+  // Its post-quantum half (0.11.34) travels with it, so the installed engine verifies as the package did.
+  if (existsSync(join(engine, "engine-release-pq.json"))) contents.set("engine/engine-release-pq.json", checkedBytes(join(engine, "engine-release-pq.json")));
   const identities = Object.fromEntries([...contents].map(([name, bytes]) => [name, hash(bytes)]));
   const identity = Buffer.from(JSON.stringify({ format: "worktrust-installation/2", files: identities }));
   // The external, package-manager Python starts BEFORE the copied Node executable. This bootstrap

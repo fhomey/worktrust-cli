@@ -18,9 +18,10 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.12'
+      # Node 26.5.0 (CLI 0.11.34): ML-DSA-65 is built into node:crypto from 24.6 on; release/sign-pq.mjs signs the halves.
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: '22'
+          node-version: '26.5.0'
       - run: python -m pip install pycryptodomex==3.24.1
       - run: node release/check-pinned-keys.mjs . python release/keys.json
       - name: Require the exact tagged source and an already green main-branch native build
@@ -61,11 +62,14 @@ jobs:
           path: input/downloads
           run-id: ${{ steps.identity.outputs.run_id }}
           github-token: ${{ github.token }}
+      # The ML-DSA-65 half (CLI 0.11.34): required once release/keys.json pins an ML-DSA key (pqKeys), refused while it pins
+      # none; the secret WORKTRUST_RELEASE_PQ_SIGNING_KEY (PKCS#8 PEM) lives in this cli-signing environment beside the Ed25519 one.
       - name: Sign every engine, wheel, source archive, npm archive and preservation kit
         env:
           WORKTRUST_RELEASE_SIGNING_KEY: ${{ secrets.WORKTRUST_RELEASE_SIGNING_KEY }}
+          WORKTRUST_RELEASE_PQ_SIGNING_KEY: ${{ secrets.WORKTRUST_RELEASE_PQ_SIGNING_KEY }}
           RELEASE_VERSION: ${{ steps.identity.outputs.version }}
-        run: python python/sign_release.py --input input --output signed --roots release/keys.json --version "$RELEASE_VERSION" --commit "$GITHUB_SHA"
+        run: python python/sign_release.py --input input --output signed --roots release/keys.json --version "$RELEASE_VERSION" --commit "$GITHUB_SHA" --pq-signer release/sign-pq.mjs
       - run: python python/verify_release.py --directory signed --roots release/keys.json --version '${{ steps.identity.outputs.version }}' --commit '${{ github.sha }}'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (node24)
         with:

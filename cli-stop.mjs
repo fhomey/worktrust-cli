@@ -27,6 +27,8 @@
  * minute before that last resort; every file the CLI writes is replaced whole (temp file, then rename), so even then no file
  * is half one version and half the other.
  */
+import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+
 export const STOPPED = -130; // what the menu's runCli answers for a command stopped with Esc: never a real exit code
 
 const env = process.env;
@@ -162,6 +164,30 @@ export function menuKeys(stream, { onEsc, onCtrlC }) {
   try { stream.setRawMode(true); } catch { return () => {}; }
   stream.on("data", onData); stream.resume();
   return () => { stream.off("data", onData); try { stream.setRawMode(false); } catch { /* gone */ } stream.pause(); };
+}
+
+/**
+ * WHERE A MENU CHILD RUNS (CLI 0.11.34; the owner, 2026-12-08: `npx worktrust` typed inside a pnpm workspace, then Update).
+ * npx starts the CLI with that folder as the working directory and the folder's npm setup in the environment: PATH begins
+ * with npx's cache bin and the folder's (and every parent's) node_modules/.bin, npm_config_* carries its .npmrc, INIT_CWD
+ * names it. `update` and `connect` write a computer-wide setup from what they find (the first `node` on PATH goes into every
+ * AI app's door and the hook; PATH into the Remote Agent service when none was recorded), so they run from the person's home
+ * without what npx added. Every other command keeps the folder and the environment: a path typed there stays relative to it.
+ */
+const SETUP_COMMANDS = new Set(["update", "connect"]);
+export function menuChildPlace(args, { cwd, home, env }) {
+  if (!SETUP_COMMANDS.has(args.find((arg) => !arg.startsWith("--")) ?? "")) return { cwd, env };
+  const parents = new Set();
+  for (const start of [env.INIT_CWD, cwd].filter((dir) => typeof dir === "string" && isAbsolute(dir))) {
+    for (let dir = resolve(start); ; dir = dirname(dir)) { parents.add(join(dir, "node_modules", ".bin")); if (dirname(dir) === dir) break; }
+  }
+  const npxAdded = (entry) => parents.has(entry) || /[\\/]_npx[\\/][^\\/]+[\\/]node_modules[\\/]\.bin$/.test(entry) || /[\\/]@npmcli[\\/]run-script[\\/]lib[\\/]node-gyp-bin$/.test(entry);
+  const clean = {};
+  for (const [name, value] of Object.entries(env)) {
+    if (/^npm_/i.test(name) || name === "INIT_CWD") continue;
+    clean[name] = name.toUpperCase() === "PATH" && typeof value === "string" ? value.split(delimiter).filter((entry) => !npxAdded(entry)).join(delimiter) : value;
+  }
+  return { cwd: home, env: clean };
 }
 
 /** The commands the menu starts that only read and ask nothing: the menu reads their keys, so Esc stops even a busy read. */

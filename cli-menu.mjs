@@ -26,11 +26,11 @@
  */
 import { emitKeypressEvents } from "node:readline";
 import { createInterface } from "node:readline/promises";
-import { busyWith, clip, coloursFor, visibleLength } from "./cli-colour.mjs";
+import { busyWith, clip, coloursFor, standingText, visibleLength } from "./cli-colour.mjs";
 import { STOPPED } from "./cli-stop.mjs";
 import { loadIdentity, loadPhones, loadSettings } from "./remote-store.mjs";
 import { awaitingName, awaitingRow } from "./remote-connections.mjs";
-import { searchFooter, searchItems, searchKey, setSearchIndex } from "./cli-menu-search.mjs"; import { confirmStep } from "./cli-menu-switches.mjs";
+import { searchFooter, searchItems, searchKey, setSearchIndex } from "./cli-menu-search.mjs"; import { DISCONNECT_INFO, confirmStep, keyLostRows } from "./cli-menu-switches.mjs";
 /** Whether bare `npx worktrust` opens the menu here. Pure: the caller passes what it knows. */
 export function menuWanted({ args: given = [], env = {}, stdinTTY = false, stdoutTTY = false, agentShell = null } = {}) {
   const args = given.filter((arg) => arg !== "--no-color" && arg !== "--no-colour"); // how it looks, not what it does
@@ -235,14 +235,14 @@ export function remoteState() {
  */
 export function headerLines(state) {
   const title = `  ${paint.bold(`WorkTrust CLI ${state.version}`)}${state.latest ? `   ${paint.yellow(`! ${state.latest} is out: quit, then npx -y worktrust@latest`)}` : ""}`;
-  if (!state.connected) return [title, "  Not connected yet"];
+  if (!state.connected) return [title, `  ${paint.dim("This computer".padEnd(14))} ${standingText(null, paint)}`]; // 0.11.34: in the summary's own form
   const row = (label, value) => `  ${paint.dim(label.padEnd(14))} ${value}`, remote = remoteState(), host = String(state.host ?? "this computer");
   const known = (value, yes, no) => (value === true ? yes : value === false ? no : "not known");
   return [
     title,
     row("Account", state.account ?? "not known"), // 0.11.27: an older key fills it at the next door ask (worktrust.mjs fillAccount); no command can, so none is named
     row("Account type", PLAN_WORDS[state.plan] ?? "not known"), // the server's answer (api/cli/door), never guessed here
-    row("This computer", `${host.length > 28 ? `${host.slice(0, 27)}…` : host} · connected since ${/^\d{4}-\d{2}-\d{2}/.test(String(state.since ?? "")) ? String(state.since).slice(0, 10) : "not known"}`), // 0.11.26: a date not recorded, in words
+    row("This computer", `${host.length > 28 ? `${host.slice(0, 27)}…` : host} · ${standingText(state.standing ?? "unchecked", paint, state.since)}`), // 0.11.34: "connected" (green) only when WorkTrust just said so
     row("Remote Agent", `${remote.links === null || ["not set up", "off"].includes(remote.word) ? remote.word : `${remote.word}, ${remote.links} connection${remote.links === 1 ? "" : "s"}`}${state.remoteAccess === "premium_required" ? " · needs Premium" : ""}`),
     row("Sharing", `session hook ${known(state.hook, "on", "not installed")} · AI apps ${state.door === "off" ? "off" : state.door === "on" ? `on${Number.isInteger(state.apps) ? ` (${state.apps})` : ""}` : "not known"} · Remote Agent ${remote.word === "not set up" ? "off" : remote.word}`),
   ];
@@ -252,19 +252,17 @@ export function headerLines(state) {
 const PLAN_WORDS = { free: "Free", premium: "Premium" };
 const HELP = (open) => ({ label: "Help · all commands", hint: "npx worktrust help", info: "Lists all commands. npx -y worktrust skips npm's question.", run: () => open(["help"]) });
 const QUIT = { label: "Quit", hint: "q", info: "Leaves the menu. Nothing keeps running.", quit: true }, PRESERVE = (sub, info) => ({ label: "Preserve evidence ›", hint: "npx worktrust preserve …", info, run: () => sub.preserve?.() });
-/** 0.11.10 (owner, 2026-11-14): the first row before sign-in; the table, then what to do with it (cli-look.mjs lookMenu). */
-const LOOK = (sub) => ({ label: "Look at this computer", hint: "npx worktrust look", info: "Reads what your AI apps recorded here. Nothing is sent.", run: () => sub.look?.() });
 
 /**
  * THE FIRST MENU (0.11.9, owner 2026-11-14): what a computer that is not connected can do, and nothing that needs a
  * connected one (no Update, Remote Agent, Import, AI apps switch, Status, Disconnect). Preserve needs no account, no key
- * and no network at any of its levels (preserve.mjs; worktrust.mjs loads no key for it), so all of it stays. 0.11.10: Look at this computer comes
- * first, the table of what the AI apps recorded here (`look`, reads only), then Connect or Preserve with it.
+ * and no network at any of its levels (preserve.mjs; worktrust.mjs loads no key for it), so all of it stays. 0.11.34 (owner,
+ * 2026-12-08, after a disconnect): Connect first, then Status (it reads without a key), Preserve, Help, Quit; `look` stays a command.
  */
 export function firstItems(open = () => true, sub = {}) {
   return [
-    LOOK(sub),
     { label: "Connect this computer", hint: "npx worktrust connect", info: "Asks before it writes; your browser signs in to WorkTrust.", run: () => open(["connect"]) },
+    { label: "Status", hint: "npx worktrust status", info: "Shows what is set up here. It only reads.", run: () => open(["status"]) }, // 0.11.34 (owner, 2026-12-08): what makes sense uncoupled
     PRESERVE(sub, "Keep your AI history here. No account; nothing is sent."),
     HELP(open), QUIT,
   ];
@@ -272,9 +270,9 @@ export function firstItems(open = () => true, sub = {}) {
 
 /** Why the first menu still stands after Connect ran, in one line, by how the command ended (0 without a key: a No or a dry run). */
 export function connectReason(code) {
-  if (code === 0) return "Connect stopped before the sign-in; nothing was written. 2 tries again.";
-  if (code === 130 || code === STOPPED) return "Connect was cancelled; this computer is not connected. 2 tries again.";
-  return "Connect ended with the message above; not connected. 2 tries again.";
+  if (code === 0) return "Connect stopped before the sign-in; nothing was written. 1 tries again.";
+  if (code === 130 || code === STOPPED) return "Connect was cancelled; this computer is not connected. 1 tries again.";
+  return "Connect ended with the message above; not connected. 1 tries again.";
 }
 
 /**
@@ -291,7 +289,7 @@ export function topItems(state, open = () => true, sub = {}) {
     : same ? "Newest version not checked. Enter changes nothing here."
     : "Sets up this computer's hook and AI-app doors again.";
   return [
-    ...(state.awaiting ? [awaitingRow(state.awaiting, open)] : []), { label: "Update WorkTrust", note, hint: "npx worktrust update", info: updateInfo, run: () => open(["update"]), ...(note.settled ? { disabled: true, quiet: "Already up to date." } : {}) },
+    ...keyLostRows(state, open), ...(state.awaiting ? [awaitingRow(state.awaiting, open)] : []), { label: "Update WorkTrust", note, hint: "npx worktrust update", info: updateInfo, run: () => open(["update"]), ...(note.settled ? { disabled: true, quiet: "Already up to date." } : {}) },
     { label: "Check this computer", hint: "npx worktrust", info: "Shows what is coupled here and finishes what waits.", run: () => open([]) },
     { label: "Status", hint: "npx worktrust status", info: "Shows the key, the hook and the door. It only reads.", run: () => open(["status"]) }, // 0.11.21 (owner, 2026-11-22): near the top
     // Node before 22.4 has no WebSocket (0.11.8): the item stays, says why, and Enter opens the ways forward, not the levels.
@@ -302,7 +300,7 @@ export function topItems(state, open = () => true, sub = {}) {
     { label: "Import earlier history ›", hint: "npx worktrust history …", info: "Send earlier sessions as history. Each way asks first.", run: () => sub.history?.() },
     PRESERVE(sub, "Keep your AI history on this computer. Nothing is sent."),
     { label: "Sharing ›", hint: "npx worktrust mcp …", info: "What this computer sends, and the switches for it.", run: () => sub.sharing?.() },
-    { label: "Disconnect this computer", hint: "npx worktrust disconnect", info: "Takes WorkTrust out and ends this computer's key. It asks.", run: () => open(["disconnect"]) },
+    { label: "Disconnect this computer", hint: "npx worktrust disconnect", info: DISCONNECT_INFO, run: () => open(["disconnect"]) },
     HELP(open), QUIT,
   ];
 }

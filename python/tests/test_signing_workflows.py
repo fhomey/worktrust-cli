@@ -24,6 +24,11 @@ def validate_publish(data):
     assert len(jobs["verify"]["strategy"]["matrix"]["include"]) == 6
     signing_steps = [step for job in jobs.values() for step in job["steps"] if "WORKTRUST_RELEASE_SIGNING_KEY" in step.get("env", {})]
     assert len(signing_steps) == 1 and signing_steps[0] in jobs["sign"]["steps"]
+    # The ML-DSA-65 key (CLI 0.11.34) lives in the same protected step and nowhere else; that step hands the halves to Node.
+    pq_steps = [step for job in jobs.values() for step in job["steps"] if "WORKTRUST_RELEASE_PQ_SIGNING_KEY" in step.get("env", {})]
+    assert pq_steps == signing_steps and "--pq-signer release/sign-pq.mjs" in signing_steps[0]["run"]
+    node = [step for step in jobs["sign"]["steps"] if "setup-node" in step.get("uses", "")]
+    assert len(node) == 1 and tuple(int(part) for part in node[0]["with"]["node-version"].split(".")) >= (24, 6)
     assert jobs["publish"]["permissions"]["id-token"] == "write"
     assert any("npm publish 'signed/npm/" in step.get("run", "") for step in jobs["publish"]["steps"])
 

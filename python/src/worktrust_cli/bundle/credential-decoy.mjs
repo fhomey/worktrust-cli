@@ -63,7 +63,7 @@ export async function plantDecoys({ dir, key, protectedMode, proof, agent, once 
     const body = JSON.stringify({ hashes: entries.map((entry) => sha256(entry.token)) });
     let response;
     try {
-      response = await fetchImpl(url, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key.token}`, "user-agent": agent, ...proof(key.device, url, body) }, body, redirect: "error", signal: AbortSignal.timeout(5000) });
+      response = await fetchImpl(url, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key.token}`, "user-agent": agent, ...proof(key.device, url, body, key.devicePq) }, body, redirect: "error", signal: AbortSignal.timeout(5000) });
     } catch { return "offline"; }
     if (!response.ok || (await response.json().catch(() => null))?.outcome !== "registered") return "refused";
     names.forEach((name, i) => writePrivateFile(join(dir, name), Buffer.from(JSON.stringify(entries[i])).toString("base64")));

@@ -48,6 +48,20 @@ export function coloursFor(stream = process.stdout, { machine = false } = {}) {
   return painter(colourWanted({ env: process.env, args: process.argv.slice(2), isTTY: Boolean(stream?.isTTY), platform: process.platform, osRelease: release(), machine }));
 }
 
+/**
+ * THE CONNECTION IN ONE COLOURED WORD (CLI 0.11.34, owner 2026-12-08): green "connected" only when WorkTrust confirmed it
+ * just now (keyStanding accepted); "not checked" dim; a refused key, another computer's key and "not connected" red or
+ * yellow. The words carry the meaning alone: with colours off (NO_COLOR, --no-color, a pipe, a hook) no escape is written.
+ * `standing`: accepted | unchecked | refused | moved | null (no key); `since`: the day it was coupled, when known.
+ */
+export const STANDING_WORDS = { accepted: "connected", unchecked: "not checked", refused: "WorkTrust no longer accepts this computer's key", moved: "this key was made on another computer", none: "not connected" };
+export function standingText(standing, p, since = null) {
+  const kind = Object.hasOwn(STANDING_WORDS, standing ?? "") ? standing : "none";
+  const day = /^\d{4}-\d{2}-\d{2}/.test(String(since ?? "")) ? String(since).slice(0, 10) : null;
+  const text = kind === "accepted" ? `connected since ${day ?? "not known"}` : kind === "unchecked" && day ? `coupled since ${day} · not checked` : STANDING_WORDS[kind]; // 0.11.26: a day not recorded, in words
+  return (kind === "accepted" ? p.green : kind === "unchecked" ? p.dim : kind === "none" ? p.yellow : p.red)(text);
+}
+
 /** What a person sees of a text: its length without the colour sequences. */
 export const visibleLength = (text) => [...String(text).replace(/\x1b\[[0-9;]*m/g, "")].length;
 

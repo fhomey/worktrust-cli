@@ -109,6 +109,7 @@ jobs:
         run: |
           python python/tests/test_release_signing.py
           python python/tests/test_signing_workflows.py
+          python python/tests/test_release_pq.py
       - name: Exact source artifact parity and isolated signed-fixture smoke
         env:
           WORKTRUST_TEST_CLI_SOURCE: ${{ github.workspace }}

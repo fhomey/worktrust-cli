@@ -38,13 +38,13 @@ import { join, dirname } from "node:path";
 import { homedir } from "node:os";
 import { readProjectModes, projectModeOf, strictestMode } from "./project-modes.mjs"; // 2026-11-09: exclude and confidential
 
-/** DEVICE PROOF (2026-10-03): through `worktrust hook` a bound computer hands over WORKTRUST_DEVICE_KEY; every call is then signed. */
+/** DEVICE PROOF (2026-10-03): through `worktrust hook` a bound computer hands over WORKTRUST_DEVICE_KEY, and since 0.11.34 WORKTRUST_DEVICE_KEY_PQ, its ML-DSA-65 key (docs/POST-QUANTUM.md "The CLI"); every call is then signed by each. */
 const proofFor = (url, body) => {
-  const device = process.env.WORKTRUST_DEVICE_KEY;
+  const device = process.env.WORKTRUST_DEVICE_KEY, devicePq = process.env.WORKTRUST_DEVICE_KEY_PQ;
   if (!device) return {};
-  const seconds = String(Math.floor(Date.now() / 1000));
-  const nonce = randomBytes(18).toString("base64url");
-  return { "worktrust-proof": `${seconds}.${nonce}.${cryptoSign(null, Buffer.from(`POST\n${new URL(url).pathname}\n${seconds}\n${nonce}\n${createHash("sha256").update(body).digest("hex")}`), device).toString("base64url")}` };
+  const seconds = String(Math.floor(Date.now() / 1000)), nonce = randomBytes(18).toString("base64url"), message = `POST\n${new URL(url).pathname}\n${seconds}\n${nonce}\n${createHash("sha256").update(body).digest("hex")}`;
+  const pq = (() => { try { return devicePq ? { "worktrust-proof-pq": cryptoSign(null, Buffer.from(`worktrust-proof-pq:1\n${message}`), devicePq).toString("base64url") } : {}; } catch { return {}; } })();
+  return { "worktrust-proof": `${seconds}.${nonce}.${cryptoSign(null, Buffer.from(message), device).toString("base64url")}`, ...pq };
 };
 
 export const fingerprint = value => createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(value)).digest('hex');

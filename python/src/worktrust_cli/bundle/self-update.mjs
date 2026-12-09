@@ -228,6 +228,23 @@ export async function runSelfUpdate(options) {
 async function attempt(options, version, log) {
   const decision = resumeDecision({ method: options.method, current: options.current, version });
   if (!decision.install) return decision.outcome;
+  const staged = await stageRelease(options, version, log, async (launcher, quiet) => {
+    // THE NEW CLI DOES THE SWITCH, as `npx worktrust update --yes` would: agreed entries refreshed, nothing new coupled.
+    const switched = await runProcess(process.execPath, [...(options.nodeArgs ?? []), launcher, "update", "--yes"], { env: { ...quiet, WORKTRUST_RELAYED: "1" }, cwd: options.home, timeout: 600_000 });
+    if (switched.code !== 0) { log("switch", `exit=${switched.code}`, switched.err.slice(-300)); return "failed"; }
+    return "installed";
+  });
+  return staged;
+}
+
+/**
+ * THE NEWEST RELEASE, VERIFIED, RETAINED (CLI 0.11.34; owner 2026-12-08: connect always takes the newest CLI). Steps 3 to 7
+ * of the header, unchanged: npm 11.12+, npm's `latest` and not deprecated, an install with no scripts into a fresh stage,
+ * `npm audit signatures` bound to our publish workflow, WorkTrust's own release signature under the pinned key; then the
+ * copy is installed in ~/.worktrust/verified and `then(launcher, env)` runs (inside the stage's lifetime). → then's answer,
+ * or an outcome code (unsupported, unverified, failed) when a check refused. Used by the turn-on update and by connect.
+ */
+export async function stageRelease(options, version, log, then) {
   const env = options.env ?? process.env;
   const npm = findNpm(env);
   if (!npm) { log("no-npm"); return "unsupported"; }
@@ -263,10 +280,7 @@ async function attempt(options, version, log) {
       if (checked?.manifest?.version !== version) { log("unverified", "release-version"); return "unverified"; }
       launcher = options.installSignedPackage(unpacked, options.home);
     } catch (error) { log("unverified", String(error?.message ?? "release-signature").slice(0, 80)); return "unverified"; }
-    // THE NEW CLI DOES THE SWITCH, as `npx worktrust update --yes` would: agreed entries refreshed, nothing new coupled.
-    const switched = await runProcess(process.execPath, [...(options.nodeArgs ?? []), launcher, "update", "--yes"], { env: { ...quiet, WORKTRUST_RELAYED: "1" }, cwd: options.home, timeout: 600_000 });
-    if (switched.code !== 0) { log("switch", `exit=${switched.code}`, switched.err.slice(-300)); return "failed"; }
-    return "installed";
+    return await then(launcher, quiet);
   } finally {
     // A folder that cannot be removed now (Windows: a file still open, EBUSY) changes no outcome (review L5).
     try { rmSync(stage, { recursive: true, force: true }); } catch (error) { log("cleanup", String(error?.code ?? "error")); }

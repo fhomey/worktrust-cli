@@ -2,6 +2,30 @@
 
 The WorkTrust CLI, newest first. What the tool is and how to use it: [README.md](README.md).
 
+## 0.11.34: a key that fixes itself, a guard against AI agents, and a post-quantum proof beside the classic one
+
+**A refused or copied key fixes itself.** When WorkTrust no longer accepts this computer's key, or the key came from another
+computer, the menu and `status` now say so in one coloured word and name `npx -y worktrust connect`; `update` says it too instead
+of "could not confirm the version yet". A key-store lock that a stopped writer left behind is taken over, and a busy one is waited
+for a moment, so no command dies on it. A runtime error is named as one, never as a failed package check.
+
+**Connect keeps its key first, and disconnect never stops half way.** `connect` saves the new key before anything else, ends the
+old one only after, takes the newest release, and offers a `worktrust` command. A key from another computer is treated as a first
+coupling: nothing from before it is sent. `disconnect` ends the key, keeps a note of the account, and erases the key file even when
+the store is busy, so a later `connect` starts clean. The menu's Update and Connect run from your home folder.
+
+**AI agents on your computer: a guard.** An AI agent running in a terminal on your computer cannot run WorkTrust's write or send
+commands: each stops with a message that you run it in your own terminal. AGENTS.md and `npx worktrust --help` carry a short
+notice for agents. An AI app's import through this computer's bridge only adds lines: it cannot replace, withdraw or re-measure
+what is there. The server holds the same rules, so this is a speed bump here and a refusal there.
+
+**A post-quantum proof beside the classic one.** This computer now signs its requests with ML-DSA-65 (FIPS 204) beside Ed25519;
+a new coupling registers both keys and an existing one adds the ML-DSA key at its next renewal. Once registered, both halves are
+required, and a coupling can never fall back to Ed25519 alone. Releases carry an ML-DSA half once WorkTrust's release key is
+pinned; until then the release check is the classic signature, as before. The Python package's release check stays classic for now.
+
+**Nothing else changed.** What is measured and how hours are counted are as before.
+
 ## 0.11.33: a post-quantum channel to your phone, and nothing sent on the old one meanwhile
 
 **Your phone's link holds against tomorrow's computers too.** On Node.js 24.7 or later, this computer now offers your phone a

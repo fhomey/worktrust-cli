@@ -93,7 +93,7 @@ longer accepts (ended in Sources, or by a Remote Agent link nobody confirmed) is
 On a computer that is not connected yet:
 
 ```
-  WorkTrust CLI 0.11.34
+  WorkTrust CLI 0.11.35
   This computer  not connected
 
 >  1  Connect this computer   npx worktrust connect
@@ -110,13 +110,13 @@ On a computer that is not connected yet:
 Once it is connected (80 columns; on a wide terminal each row's sentence stands on the row itself, as a fourth column):
 
 ```
-  WorkTrust CLI 0.11.34
+  WorkTrust CLI 0.11.35
   Account        you@example.com
   This computer  imac · connected since 2026-11-03
   Remote Agent   approved, 2 connections
   Sharing        session hook on · AI apps on (7) · Remote Agent approved
 
-   1  Update WorkTrust · up to date (0.11.34)   npx worktrust update
+   1  Update WorkTrust · up to date (0.11.35)   npx worktrust update
 >  2  Check this computer                      npx worktrust
    3  Remote Agent ›                           npx worktrust remote …
    4  Import earlier history ›                 npx worktrust history …
@@ -827,6 +827,14 @@ never as proof.
   with the computer's name and the moment, never the other account; no earlier work on this
   computer is offered to the new account, only work from the moment of coupling.
 - `npx worktrust@latest status` shows the account this computer sends to.
+- A computer whose key WorkTrust no longer accepts reconnects itself (0.11.35): `connect` names the old key and signs the
+  exchange with this computer's device key, so WorkTrust replaces that key instead of needing a free device, and a key an
+  earlier, unfinished pairing on this computer left behind ends with it. Another account's key proves nothing. A key copied
+  from another computer is never used as proof.
+- When the answer to the approval is lost on the way, `connect` asks again for the same key; WorkTrust never makes a second one.
+- When all the devices your plan allows are in use, `connect` lists them (name, computer or key, last seen). In your own
+  terminal it offers to disconnect one: type its number, then `y`. Its measurements stay in WorkTrust; only its key ends.
+  With `--yes` or without a terminal it only lists them.
 - Different people on one computer with their own OS user each couple their own: everything lives
   in that user's home folder, and the accounts never meet.
 

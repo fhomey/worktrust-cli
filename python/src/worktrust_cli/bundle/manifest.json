@@ -1,5 +1,5 @@
 {
-  "version": "0.11.34",
+  "version": "0.11.35",
   "files": {
     "agent-guard.mjs": "1ea7e681e45bf3e588f84b9c6eee56434e02ea07955998ace076cf24dfb4dae4",
     "chat-exports.mjs": "f026c5a063f62c22ba6f25474a9d9fdbb6074beebbfe1faff2a876c437a1a000",
@@ -10,6 +10,7 @@
     "cli-menu-search.mjs": "57ba1f18bd8363d2f7fbfb6d233a8c960d97d9dc46920514e4efde17abdab1cd",
     "cli-menu-switches.mjs": "6e82cba145fd15ae55952dff5851e4c1d4f8cc8d662d39612519807273b56502",
     "cli-menu.mjs": "0cb0b936147149b37c6da0541b72b614721d0d056e18f93769c075c7f540679c",
+    "cli-reconnect.mjs": "d7665290e4e9c06b8b4101928194aba673bffad3907ba42f8c19090becdbfb0a",
     "cli-stop.mjs": "45e5a17fd2a46499967b0fcb51d7425da9c6ae2123d85764bbacf62a08f4936e",
     "commit-rules.mjs": "e94cc32a5415f6d9e978145ab9505ac4ae0bac9431e6e9104b9b37155260b51f",
     "config-edits.mjs": "527a7674f9d52b284bfda3b8089eb4b930a709bf14aedbec7f6eef1e59ef52ee",
@@ -154,6 +155,6 @@
     "stretch-evidence.mjs": "5f5667b92adf11b1a5a6330a0f26dd6db73d56fe60823d9a5246dab71d27d380",
     "transcript-readers.mjs": "3dfdd9d2189063f24dbd5c2abec6bb21e2bb36f22b89d0d84282e12216022670",
     "worktrust-launch.mjs": "00d9d85218c9aace6559a8b4a4eb0309ce33f93969f17910d619b49c5b8cbdba",
-    "worktrust.mjs": "69c744f4d8ebb98c8c684d256a584c9e64d527939df38333e26b7671e0243ab8"
+    "worktrust.mjs": "cc2a7148b7380af53484c23ce97247a626d73c338a938a3ff68cbcb56a8bcf58"
   }
 }

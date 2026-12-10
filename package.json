@@ -1,6 +1,6 @@
 {
   "name": "worktrust",
-  "version": "0.11.34",
+  "version": "0.11.35",
   "description": "Couple this computer to WorkTrust: approve a code in your browser, and every AI app here reports what you built. Metadata only, no dependencies.",
   "type": "module",
   "bin": {
@@ -45,6 +45,7 @@
     "credential-store.mjs",
     "credential-decoy.mjs",
     "agent-guard.mjs",
+    "cli-reconnect.mjs",
     "credential-vault.mjs",
     "credential-vault-scripts.mjs",
     "self-update.mjs",

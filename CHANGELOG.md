@@ -2,6 +2,22 @@
 
 The WorkTrust CLI, newest first. What the tool is and how to use it: [README.md](README.md).
 
+## 0.11.35: a computer that reconnects itself, and the device list at the limit
+
+**A refused key reconnects by itself.** `connect` names this computer's old key and signs the exchange with its device key.
+WorkTrust then replaces that key instead of counting a new device, in the same step that makes the new one, and a key that an
+earlier, unfinished pairing on this computer left behind ends with it. A proof for another account's key is not used, and the
+answer does not say why. A key copied from another computer proves nothing and is left alone.
+
+**A lost answer gets the same key.** When the answer to the approval does not arrive (a dropped connection, a server error),
+`connect` asks again with the same secrets and WorkTrust answers the same key, never a second one.
+
+**At the device limit, the devices.** `connect` lists the devices this account has connected: name, computer or key, last
+seen, never key material. In your own terminal it offers to disconnect one after you type its number and `y`, then tries once
+more; with `--yes` or without a terminal it only lists them. Its measurements stay in WorkTrust; only its key ends.
+
+**Nothing else changed.** What is measured and how hours are counted are as before.
+
 ## 0.11.34: a key that fixes itself, a guard against AI agents, and a post-quantum proof beside the classic one
 
 **A refused or copied key fixes itself.** When WorkTrust no longer accepts this computer's key, or the key came from another

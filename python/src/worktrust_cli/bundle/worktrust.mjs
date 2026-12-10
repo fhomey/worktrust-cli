@@ -66,7 +66,7 @@
  * No dependencies: Node 18 or later.
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { createHash, createPublicKey, generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { createServer } from "node:http";
 import { chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { homedir, hostname, platform, userInfo } from "node:os";
@@ -78,6 +78,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const { moduleArgs, moduleExecutable, readPrivateFile, writePrivateFile } = await import("./package-integrity.mjs").catch(() => ({}));
 /** Who is at this keyboard, and the notice for AI agents (0.11.34, agent-guard.mjs; docs/AGENT-GUARD.md). Reads nothing when loaded. */
 const agentGuard = await import("./agent-guard.mjs").catch(() => null);
+/** A computer reconnects itself (0.11.35, cli-reconnect.mjs): the old key's proof, a lost answer asked again, the devices at the limit. */
+const reconnect = await import("./cli-reconnect.mjs").catch(() => null);
 
 const args = process.argv.slice(2);
 const VALUED = ["--name", "--origin", "--url", "--export", "--from-folder", "--gateway"];
@@ -85,7 +87,7 @@ const command = args.includes("--help") ? "help" : args.includes("--version") ? 
 const flag = (name) => { const at = args.indexOf(`--${name}`); return at >= 0 ? args[at + 1] : undefined; };
 const has = (name) => args.includes(`--${name}`);
 /** This CLI's version, said to the door so the app can tell which computer runs an old one (check-cli-package holds it equal to package.json). */
-const CLI_VERSION = "0.11.34";
+const CLI_VERSION = "0.11.35";
 /**
  * HOW THIS CLI MEASURES, AS A NUMBER OF ITS OWN (0.10.31; owner, 2026-10-28: 0.10.30 offered a re-measure it had no reason
  * to offer). Raised ONLY when what is measured changes: the timeline, the seconds, the tokens, the steering, the session
@@ -121,7 +123,7 @@ const ORIGIN = (flag("origin") ?? process.env.WORKTRUST_ORIGIN ?? "https://app.w
 const MCP = flag("url") ?? process.env.WORKTRUST_MCP_URL ?? `${ORIGIN}/api/mcp`;
 const HOME_DIR = join(homedir(), ".worktrust");
 const HERE = dirname(fileURLToPath(import.meta.url));
-const SCRIPTS = ["credential-store.mjs", "remote-protocol.mjs", "remote-store.mjs", "remote-policy.mjs", "remote-journal.mjs", "remote-steered.mjs", "remote-inventory.mjs", "remote-claude-events.mjs", "remote-claude-progress.mjs", "remote-attachments.mjs", "remote-preview.mjs", "remote-coalesce.mjs", "remote-steering.mjs", "remote-codex-events.mjs", "remote-adapter-codex.mjs", "remote-opencode-events.mjs", "remote-adapter-opencode.mjs", "remote-opencode-session.mjs", "remote-adapter-terminal.mjs", "remote-terminal-sessions.mjs", "remote-terminal-cli.mjs", "remote-screen-states.mjs", "remote-screen-approvals.mjs", "remote-screen-push.mjs", "remote-cdp.mjs", "remote-live-preview.mjs", "remote-projects.mjs", "remote-pipeline-config.mjs", "remote-pipeline-parsers.mjs", "remote-pipeline.mjs", "remote-releases.mjs", "remote-release-plans.mjs", "remote-adapter-claude-code.mjs", "remote-approval-bridge.mjs", "remote-approvals.mjs", "remote-sessions.mjs", "remote-session-list.mjs", "remote-desk-sessions.mjs", "remote-desk-activity.mjs", "remote-notices.mjs", "remote-pace.mjs", "remote-history.mjs", "remote-history-file.mjs", "remote-history-claude.mjs", "remote-history-journal.mjs", "remote-catch-up.mjs", "remote-turns.mjs", "remote-changes.mjs", "remote-endorse.mjs", "remote-daemon.mjs", "remote-transport.mjs", "remote-run.mjs", "remote-service.mjs", "remote-service-home.mjs", "remote-service-restart.mjs", "remote-awake.mjs", "remote-wake.mjs", "remote-wake-doors.mjs", "remote-launchers.mjs", "remote-pairing.mjs", "remote-qr.mjs", "remote-cli.mjs", "remote-agent-switch.mjs", "remote-settings.mjs", "folder-picker.mjs", "cli-menu.mjs", "cli-menu-remote.mjs", "cli-colour.mjs", "cli-stop.mjs", "cli-look.mjs", "node-guide.mjs", "remote-countdown.mjs", "remote-connections.mjs", "remote-device-history.mjs", "remote-admin.mjs", "remote-health.mjs", "remote-read-along.mjs", "remote-history-follow.mjs", "remote-history-mask.mjs", "remote-peers.mjs", "remote-steer-mod.mjs", "remote-desk-steer.mjs", "remote-voice.mjs", "remote-voice-speech.mjs", "remote-keyboard.mjs", "remote-default-root.mjs", "remote-projects-cli.mjs", "cli-menu-switches.mjs", "cli-menu-search.mjs", "remote-mail-files.mjs", "remote-mail-text.mjs", "remote-mail-index.mjs", "remote-mail-draft.mjs", "remote-mail-outbox.mjs", "remote-mail-vault.mjs", "remote-mail-graph.mjs", "remote-mail-sync.mjs", "remote-mail-templates.mjs", "remote-mail-compose.mjs", "remote-mail.mjs", "remote-mail-cli.mjs", "remote-mail-mime.mjs", "remote-mail-imap.mjs", "remote-mail-smtp.mjs", "remote-mail-imapbox.mjs", "remote-mail-attach.mjs", "remote-mail-signatures.mjs", "remote-mail-compose-door.mjs", "remote-mail-phone.mjs", "remote-setup.mjs", "remote-mail-stream.mjs", "remote-mail-instructions.mjs", "remote-instructions-door.mjs", "remote-mail-clean.mjs", "remote-mail-move.mjs", "remote-web.mjs", "remote-headless.mjs", "remote-phone-app.mjs", "remote-status.mjs", "remote-always.mjs", "remote-link.mjs", "credential-vault.mjs", "credential-vault-scripts.mjs", "credential-decoy.mjs", "agent-guard.mjs", "history-outbox.mjs", "setup-mcp.mjs", "log-session.mjs", "count-behaviour.mjs", "transcript-readers.mjs", "session-readers.mjs", "session-databases.mjs", "session-local-models.mjs", "config-edits.mjs", "stretch-evidence.mjs", "chat-exports.mjs", "export-facts.mjs", "stack-rules.mjs", "runtime-install.mjs", "orchestration-contract.mjs", "orchestration-evidence.mjs", "orchestration-report.mjs", "claude-mod.mjs", "package-integrity.mjs", "worktrust-launch.mjs", "project-modes.mjs", "commit-rules.mjs", "git-commits.mjs", "self-update.mjs", "history-progress.mjs"];
+const SCRIPTS = ["credential-store.mjs", "remote-protocol.mjs", "remote-store.mjs", "remote-policy.mjs", "remote-journal.mjs", "remote-steered.mjs", "remote-inventory.mjs", "remote-claude-events.mjs", "remote-claude-progress.mjs", "remote-attachments.mjs", "remote-preview.mjs", "remote-coalesce.mjs", "remote-steering.mjs", "remote-codex-events.mjs", "remote-adapter-codex.mjs", "remote-opencode-events.mjs", "remote-adapter-opencode.mjs", "remote-opencode-session.mjs", "remote-adapter-terminal.mjs", "remote-terminal-sessions.mjs", "remote-terminal-cli.mjs", "remote-screen-states.mjs", "remote-screen-approvals.mjs", "remote-screen-push.mjs", "remote-cdp.mjs", "remote-live-preview.mjs", "remote-projects.mjs", "remote-pipeline-config.mjs", "remote-pipeline-parsers.mjs", "remote-pipeline.mjs", "remote-releases.mjs", "remote-release-plans.mjs", "remote-adapter-claude-code.mjs", "remote-approval-bridge.mjs", "remote-approvals.mjs", "remote-sessions.mjs", "remote-session-list.mjs", "remote-desk-sessions.mjs", "remote-desk-activity.mjs", "remote-notices.mjs", "remote-pace.mjs", "remote-history.mjs", "remote-history-file.mjs", "remote-history-claude.mjs", "remote-history-journal.mjs", "remote-catch-up.mjs", "remote-turns.mjs", "remote-changes.mjs", "remote-endorse.mjs", "remote-daemon.mjs", "remote-transport.mjs", "remote-run.mjs", "remote-service.mjs", "remote-service-home.mjs", "remote-service-restart.mjs", "remote-awake.mjs", "remote-wake.mjs", "remote-wake-doors.mjs", "remote-launchers.mjs", "remote-pairing.mjs", "remote-qr.mjs", "remote-cli.mjs", "remote-agent-switch.mjs", "remote-settings.mjs", "folder-picker.mjs", "cli-menu.mjs", "cli-menu-remote.mjs", "cli-colour.mjs", "cli-stop.mjs", "cli-look.mjs", "node-guide.mjs", "remote-countdown.mjs", "remote-connections.mjs", "remote-device-history.mjs", "remote-admin.mjs", "remote-health.mjs", "remote-read-along.mjs", "remote-history-follow.mjs", "remote-history-mask.mjs", "remote-peers.mjs", "remote-steer-mod.mjs", "remote-desk-steer.mjs", "remote-voice.mjs", "remote-voice-speech.mjs", "remote-keyboard.mjs", "remote-default-root.mjs", "remote-projects-cli.mjs", "cli-menu-switches.mjs", "cli-menu-search.mjs", "remote-mail-files.mjs", "remote-mail-text.mjs", "remote-mail-index.mjs", "remote-mail-draft.mjs", "remote-mail-outbox.mjs", "remote-mail-vault.mjs", "remote-mail-graph.mjs", "remote-mail-sync.mjs", "remote-mail-templates.mjs", "remote-mail-compose.mjs", "remote-mail.mjs", "remote-mail-cli.mjs", "remote-mail-mime.mjs", "remote-mail-imap.mjs", "remote-mail-smtp.mjs", "remote-mail-imapbox.mjs", "remote-mail-attach.mjs", "remote-mail-signatures.mjs", "remote-mail-compose-door.mjs", "remote-mail-phone.mjs", "remote-setup.mjs", "remote-mail-stream.mjs", "remote-mail-instructions.mjs", "remote-instructions-door.mjs", "remote-mail-clean.mjs", "remote-mail-move.mjs", "remote-web.mjs", "remote-headless.mjs", "remote-phone-app.mjs", "remote-status.mjs", "remote-always.mjs", "remote-link.mjs", "credential-vault.mjs", "credential-vault-scripts.mjs", "credential-decoy.mjs", "agent-guard.mjs", "cli-reconnect.mjs", "history-outbox.mjs", "setup-mcp.mjs", "log-session.mjs", "count-behaviour.mjs", "transcript-readers.mjs", "session-readers.mjs", "session-databases.mjs", "session-local-models.mjs", "config-edits.mjs", "stretch-evidence.mjs", "chat-exports.mjs", "export-facts.mjs", "stack-rules.mjs", "runtime-install.mjs", "orchestration-contract.mjs", "orchestration-evidence.mjs", "orchestration-report.mjs", "claude-mod.mjs", "package-integrity.mjs", "worktrust-launch.mjs", "project-modes.mjs", "commit-rules.mjs", "git-commits.mjs", "self-update.mjs", "history-progress.mjs"];
 /** The modules the scripts import by name from beside them; a download keeps that name. */
 const IMPORTED = new Set(["project-modes.mjs", "transcript-readers.mjs", "session-readers.mjs", "session-databases.mjs", "session-local-models.mjs", "config-edits.mjs", "stretch-evidence.mjs", "chat-exports.mjs", "export-facts.mjs", "stack-rules.mjs", "runtime-install.mjs", "orchestration-contract.mjs", "orchestration-evidence.mjs", "orchestration-report.mjs", "commit-rules.mjs", "git-commits.mjs"]);
 const downloaded = (name) => (IMPORTED.has(name) ? name : `${name}.download.mjs`);
@@ -172,9 +174,24 @@ function computerIds() {
   return { device_id: hash(`worktrust-machine|${machine.toLowerCase()}`), profile_id: hash(`worktrust-profile|${machine.toLowerCase()}|${homedir()}`) };
 }
 
-async function post(path, body) {
-  const response = await fetch(`${ORIGIN}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+async function post(path, body, signer = null) {
+  const text = JSON.stringify(body);
+  const response = await fetch(`${ORIGIN}${path}`, { method: "POST", headers: { "content-type": "application/json", ...(signer ? proof(signer.device, `${ORIGIN}${path}`, text, signer.devicePq) : {}) }, body: text });
   return { status: response.status, json: await response.json().catch(() => ({})) };
+}
+/**
+ * STEP THREE (0.11.35, cli-reconnect.mjs): the exchange names the key this computer holds and is signed with its device key,
+ * so WorkTrust replaces it instead of needing a free slot; a lost answer is asked again for the same key; at the limit the
+ * account's devices are listed and, in a person's terminal, one may be disconnected after a typed y.
+ */
+const LIMIT_WORDS = "The devices your plan allows are already connected. In WorkTrust Sources, disconnect a device (or upgrade to Premium for more), then connect again. To replace one from here, connect again and allow it when you approve. Every connected device keeps working and earlier measurements are kept.";
+async function collect(payload, previous, attempts = 3) {
+  const signer = previous?.device ? previous : null;
+  const send = (body) => post("/api/cli/token", body, signer);
+  if (!reconnect) return send(payload).catch(() => null);
+  const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY) && !has("yes");
+  const question = async (text) => { const prompt = createInterface({ input: process.stdin, output: process.stdout }); try { return await prompt.question(text); } finally { prompt.close(); } };
+  return reconnect.collectKey({ send, payload: { ...payload, ...reconnect.replacesOf(signer) }, interactive, say, question, attempts });
 }
 
 /** Every helper belongs to this complete release. No loose-file download fallback. */
@@ -265,7 +282,7 @@ const DONE_PAGE = "<!doctype html><meta charset=utf-8><title>WorkTrust</title><b
  * (a random free port, this machine only) for exactly one answer that carries the state it chose,
  * and exchanges the one-time code with its PKCE verifier. Ten minutes, then it gives up.
  */
-async function pairByBrowser(host, extra) {
+async function pairByBrowser(host, extra, previous = null) {
   const extraBound = Boolean(extra.device_key);
   const verifier = randomBytes(32).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
@@ -300,8 +317,8 @@ async function pairByBrowser(host, extra) {
   clearTimeout(timer);
   server.close();
   if (!code) fail("no approval arrived in time. Run `worktrust connect` again.");
-  const exchange = await post("/api/cli/token", { device_code: secret, code, code_verifier: verifier }).catch(() => null);
-  if (exchange?.json?.error === "device_limit") fail("The devices your plan allows are already connected. In WorkTrust Sources, disconnect a device (or upgrade to Premium for more), then connect again. Every connected device keeps working and earlier measurements are kept.");
+  const exchange = await collect({ device_code: secret, code, code_verifier: verifier }, previous);
+  if (exchange?.json?.error === "device_limit") fail(LIMIT_WORDS);
   if (!exchange || exchange.status !== 200 || !exchange.json.token) fail(`the approval could not be exchanged (${exchange?.json?.error ?? "no answer"}). Run \`worktrust connect\` again.`);
   say(`  ✓ Approved as "${exchange.json.label}"${exchange.json.account ? ` for the WorkTrust account ${exchange.json.account}` : ""}`);
   if (exchange.json.account) say("    Not your account? Run `npx worktrust disconnect` now and revoke it in WorkTrust.");
@@ -314,10 +331,10 @@ async function pairByBrowser(host, extra) {
  * masked (to show), and `account_ref`, an opaque name for the account that is the same on every
  * pairing of it, so a computer coupled again can tell "the same account" from "another one".
  */
-const paired = (json) => ({ token: json.token, prefix: typeof json.prefix === "string" ? json.prefix : null, account: json.account ?? null, accountRef: json.account_ref ?? null, boundPq: json.bound_pq === true });
+const paired = (json) => ({ token: json.token, prefix: typeof json.prefix === "string" ? json.prefix : null, account: json.account ?? null, accountRef: json.account_ref ?? null, boundPq: json.bound_pq === true, previousEnded: json.previous_ended === true });
 
 /** WITHOUT A BROWSER: a code you type yourself on another device. Never a link with the code in it. */
-async function pairByCode(host, extra) {
+async function pairByCode(host, extra, previous = null) {
   const pairing = await post("/api/cli/pair", { host, os: OS, flow: "device", ...extra }).catch(() => fail(`cannot reach ${ORIGIN}.`));
   if (pairing.status !== 200) fail(pairing.json.error === "rate_limited" ? "too many attempts from this network; wait a minute." : `pairing refused (${pairing.json.error ?? pairing.status}).`);
   const { user_code: code, device_code: secret, verification_uri: page, interval = 3, expires_in: lifetime = 600 } = pairing.json;
@@ -329,14 +346,14 @@ async function pairByCode(host, extra) {
   let wait = interval * 1000;
   while (Date.now() < until) {
     await new Promise((resolve) => setTimeout(resolve, wait));
-    const answer = await post("/api/cli/token", { device_code: secret }).catch(() => null);
+    const answer = await collect({ device_code: secret }, previous, 1);
     if (!answer) continue;
     if (answer.status === 200 && answer.json.token) {
       say(`  ✓ Approved as "${answer.json.label}"${answer.json.account ? ` for the WorkTrust account ${answer.json.account}` : ""}`);
       if (answer.json.account) say("    Not your account? Run `npx worktrust disconnect` now and revoke it in WorkTrust.");
       return paired(answer.json);
     }
-    if (answer.json.error === "device_limit") fail("The devices your plan allows are already connected. In WorkTrust Sources, disconnect a device (or upgrade to Premium for more), then connect again. Every connected device keeps working and earlier measurements are kept.");
+    if (answer.json.error === "device_limit") fail(LIMIT_WORDS);
     if (answer.json.error === "slow_down") wait += 2000;
     else if (answer.json.error === "expired_token") fail("the code expired. Run `worktrust connect` again.");
     else if (answer.json.error === "invalid_grant") fail("this pairing was already used. Run `worktrust connect` again.");
@@ -544,6 +561,16 @@ function pqDeviceKey() {
     const privatePem = generateKeyPairSync("ml-dsa-65").privateKey.export({ format: "pem", type: "pkcs8" });
     const publicKey = pqPublicOf(privatePem);
     return publicKey ? { privatePem, publicKey } : null;
+  } catch { return null; }
+}
+/** The device keys of the key this computer holds, to bind again (0.11.35): the Ed25519 pair, and its ML-DSA-65 half when it has one. */
+function keptDeviceKey(key) {
+  if (!key?.device || !key?.token) return null;
+  try {
+    const privateKey = createPrivateKey(key.device);
+    if (privateKey.asymmetricKeyType !== "ed25519") return null;
+    const pqPublic = key.devicePq ? pqPublicOf(key.devicePq) : null;
+    return { device: { privateKey, publicKey: createPublicKey(privateKey) }, devicePq: pqPublic ? { privatePem: key.devicePq, publicKey: pqPublic } : null };
   } catch { return null; }
 }
 /** The device keys handed to the hook and the counter: in the environment, never on a command line. */
@@ -1066,14 +1093,19 @@ async function connect() {
   await prepareBundledRuntime();
   const agreed = await consent(); // read before anything is written, so what this run writes is not taken for an earlier yes
 
-  // The device key: made here, its private half kept with the key, its public half bound at WorkTrust.
-  const device = direct ? null : generateKeyPairSync("ed25519");
+  // THE KEY HELD HERE SPEAKS FOR THIS COMPUTER (0.11.35): accepted or refused, its device key signs the exchange, and this
+  // pairing binds that SAME device key again, so WorkTrust replaces the key it proves (the proof counts only for the key the
+  // new one binds). A key made on another computer is that computer's: it proves nothing here and is left alone.
+  const ownKey = standing === "moved" ? null : previous;
+  const kept = direct ? null : keptDeviceKey(ownKey);
+  // The device key: kept from the key it replaces, else made here; its private half kept with the key, its public half bound.
+  const device = direct ? null : kept?.device ?? generateKeyPairSync("ed25519");
   // Its post-quantum half (0.11.34): bound in the same pairing where this Node has ML-DSA-65 and WorkTrust can verify it.
-  const devicePq = device ? pqDeviceKey() : null;
+  const devicePq = device ? kept?.devicePq ?? pqDeviceKey() : null;
   // Claude Code is coupled through its own command, so its plan line reads "! … couple with": it is coupled all the same (0.10.4).
   const apps = foundApps.map((line) => /^\s*(?:[↻+✓] ([^:]+):|! ([^:]+): couple with)/.exec(line)).map((match) => match?.[1] ?? match?.[2]).filter(Boolean).slice(0, 12);
   const extra = { apps, ...computerIds(), ...(device ? { device_key: device.publicKey.export({ format: "jwk" }).x } : {}), ...(devicePq ? { device_key_pq: devicePq.publicKey } : {}) };
-  const pairing = await watched(() => (useDevice() ? pairByCode(host, extra) : pairByBrowser(host, extra))); // a wait: Esc in the menu ends it, nothing is written yet
+  const pairing = await watched(() => (useDevice() ? pairByCode(host, extra, ownKey) : pairByBrowser(host, extra, ownKey))); // a wait: Esc in the menu ends it, nothing is written yet
   const { token } = pairing;
   // ANOTHER ACCOUNT THAN BEFORE: told by the opaque account names. Unknown counts as another, the safe side.
   const switched = Boolean(before) && !(before.accountRef && pairing.accountRef && before.accountRef === pairing.accountRef);
@@ -1114,7 +1146,8 @@ async function connect() {
   say();
   // The old key ends now that the new one is in place (never before: a failed pairing must not leave the computer uncoupled).
   // A refused key is ended already; another computer's key is that computer's, never ended from here (0.11.34).
-  if (previous?.token && !stale) await releasePrevious(previous, pairing.prefix);
+  if (pairing.previousEnded) say("  ✓ The previous key ended with this one; its measurements stay in WorkTrust.");
+  else if (previous?.token && !stale) await releasePrevious(previous, pairing.prefix);
   // A NEW COUPLING SENDS NOTHING FROM BEFORE IT (log-session THE FLOORS): `--from-now` for a first coupling and a change
   // of account; the same account coupled again keeps its watermarks. A change of account also closes the history offer.
   // A key from another computer counts as a first coupling: what lies here was measured there (a copied ~/.claude).
